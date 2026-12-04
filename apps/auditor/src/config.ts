@@ -14,11 +14,12 @@ export const USDC: Record<HederaNetwork, string> = {
 }
 export const FACILITATOR: Record<HederaNetwork, string> = {
   'hedera:mainnet': 'https://api.blocky402.com',
-  'hedera:testnet': 'https://x402.org/facilitator',
+  // Blocky402's testnet facilitator: hedera:testnet exact + bazaar discovery
+  'hedera:testnet': 'https://api.testnet.blocky402.com',
 }
 
 export function loadConfig() {
-  const network = opt('AUDITOR_NETWORK', 'hedera:mainnet') as HederaNetwork
+  const network = opt('AUDITOR_NETWORK', 'hedera:testnet') as HederaNetwork
   return {
     network,
     name: opt('AUDITOR_ENS_NAME', 'audit.provenue.eth'),

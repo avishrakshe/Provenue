@@ -39,6 +39,20 @@ Where official docs and the build prompt disagreed, the docs won. Each decision 
 - **SDK:** `@x402/hedera` 2.33.0 pins `@hiero-ledger/sdk` 2.90.1. We pin the same version everywhere to avoid duplicate SDK instances, as the package README warns.
 - **Booking:** revenue is booked in `x402ResourceServer.onAfterSettle`, which carries the settled `transaction` and `payer`. Policy checks run in `x402Client.onBeforePaymentCreation`, before anything is signed.
 
+### Network decision (2026-12-05)
+- **All Hedera flows run on testnet.** Mainnet is only an extra point on the Most Profitable prize page (https://ethglobal.com/events/agenticmarkets/prizes/hedera), and the team chose not to pursue it.
+- **Blocky402 testnet facilitator:** `https://api.testnet.blocky402.com`. It offers `exact` on `hedera:testnet` (fee payer `0.0.7162784`; transferExecutor executors listed) and the `bazaar` extension.
+- **Discovery:** our routes declare the bazaar discovery extension, so other agents find the Auditor in Blocky402's catalogue (`GET /discovery/resources`). This covers "discoverable through a directory".
+- **Testnet sellers the Auditor pays** are other teams' agents in that bazaar:
+  - rhizo chat completions: USDC 3000 units = $0.003, payTo `0.0.11716689`
+  - usevouch HBAR-USDC price: USDC 5000 units = $0.005, payTo `0.0.11726403`
+  - also listed: oracle7.lien.eth quote (1 HBAR), agentbadge (HBAR)
+- **Prize page facts:**
+  - Most Profitable and Smartest DeFi are separate tracks.
+  - Testnet qualifies for both.
+  - Revenue must come from non-builder counterparties.
+  - The demo video may run up to 5 minutes for Hedera; the ETHGlobal overall limit of 2–4 minutes still applies.
+
 ## 5. Hedera Schedule Service (HIP-1215)
 - `0x16b`: `scheduleCall(address to,uint256 expirySecond,uint256 gasLimit,uint64 value,bytes callData) returns (int64,address)`, selector `0x6f5bfde8`; SUCCESS = 22.
 - The calling contract pays, so the escrow is funded with HBAR at deploy.

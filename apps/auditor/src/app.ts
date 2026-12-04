@@ -1,5 +1,6 @@
 import { HTTPFacilitatorClient } from '@x402/core/server'
 import { ExactHederaScheme } from '@x402/hedera/exact/server'
+import { bazaarResourceServerExtension, declareDiscoveryExtension } from '@x402/extensions/bazaar'
 import { paymentMiddleware, x402ResourceServer } from '@x402/hono'
 import { type Context, Hono } from 'hono'
 import { cors } from 'hono/cors'
@@ -30,6 +31,8 @@ export function buildApp(d: {
     cfg.network,
     new ExactHederaScheme({ defaultAssets: { [cfg.network]: { asset: cfg.usdc, decimals: 6 } } }),
   )
+  // Bazaar: Blocky402 catalogs our paid endpoints so other agents can discover and buy audits.
+  server.registerExtension(bazaarResourceServerExtension)
 
   // Book every settled payment as revenue. Our own wallets are booked as TEST (excluded from P&L).
   server.onAfterSettle(async (ctx) => {
@@ -74,13 +77,41 @@ export function buildApp(d: {
       {
         'GET /v1/audit/quick': {
           accepts: accepts(cfg.priceQuickUsd),
-          description: 'Proof-of-Real-Revenue quick audit (30 days) of a Hedera account or ENS-named agent',
+          description:
+            'Provenue Proof-of-Real-Revenue audit: is your agent revenue real? Traces where every payer got its money, flags self-funded / related / round-trip / bot payers, returns verified external revenue + score, attested on HCS. 30-day window.',
           mimeType: 'application/json',
+          serviceName: 'Provenue Auditor',
+          tags: ['ai-agents', 'audit', 'revenue', 'x402', 'hcs', 'ens'],
+          extensions: declareDiscoveryExtension({
+            input: { account: '0.0.1234567' },
+            inputSchema: {
+              properties: {
+                account: { type: 'string', description: 'Hedera account id 0.0.x or EVM address' },
+                name: { type: 'string', description: 'ENS name of the agent (resolved live on ENSv2)' },
+              },
+            },
+            output: { example: { report: { result: { verdict: 'REAL', authenticityScore: 91, verifiedShareBps: 9600 } }, hcs: { topic: '0.0.x', sequence: 1 } } },
+          }),
         },
         'POST /v1/audit/deep': {
           accepts: accepts(cfg.priceDeepUsd),
-          description: 'Proof-of-Real-Revenue deep audit (up to 90 days, wider funding graph)',
+          description:
+            'Provenue Proof-of-Real-Revenue deep audit: up to 90 days and a wider funding graph. Returns verified external revenue, flags and score, attested on HCS.',
           mimeType: 'application/json',
+          serviceName: 'Provenue Auditor',
+          tags: ['ai-agents', 'audit', 'revenue', 'x402', 'hcs', 'ens'],
+          extensions: declareDiscoveryExtension({
+            bodyType: 'json',
+            input: { account: '0.0.1234567', days: 90 },
+            inputSchema: {
+              properties: {
+                account: { type: 'string' },
+                name: { type: 'string' },
+                days: { type: 'number', minimum: 1, maximum: 90 },
+              },
+            },
+            output: { example: { report: { result: { verdict: 'FAKE', verifiedShareBps: 800 } } } },
+          }),
         },
       } as never,
       server,
