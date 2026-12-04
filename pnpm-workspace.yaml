@@ -9,3 +9,5 @@ allowBuilds:
   secp256k1: true
   bufferutil: true
   utf-8-validate: true
+minimumReleaseAgeExclude:
+  - viem@2.58.10
