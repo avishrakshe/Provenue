@@ -1,0 +1,11 @@
+packages:
+  - apps/*
+  - packages/*
+allowBuilds:
+  esbuild: true
+  protobufjs: true
+  sharp: true
+  keccak: true
+  secp256k1: true
+  bufferutil: true
+  utf-8-validate: true

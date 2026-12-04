@@ -1,0 +1,27 @@
+{
+  "name": "provenue",
+  "private": true,
+  "type": "module",
+  "description": "Provenue: the market for AI agent businesses. Pay for revenue that's real.",
+  "license": "MIT",
+  "engines": { "node": ">=22" },
+  "packageManager": "pnpm@11.25.0",
+  "scripts": {
+    "build": "pnpm -r --filter ./packages/* run build",
+    "test": "vitest run",
+    "typecheck": "pnpm -r run typecheck",
+    "lint": "biome check .",
+    "format": "biome format --write .",
+    "auditor": "pnpm --filter @provenue/auditor dev",
+    "holdco": "pnpm --filter @provenue/holdco dev",
+    "web": "pnpm --filter @provenue/web dev"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.3.0",
+    "@types/node": "^24.0.0",
+    "fast-check": "^4.3.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0",
+    "vitest": "^4.0.0"
+  }
+}
