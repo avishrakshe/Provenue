@@ -1,0 +1,3 @@
+[submodule "contracts/hedera/lib/forge-std"]
+	path = contracts/hedera/lib/forge-std
+	url = https://github.com/foundry-rs/forge-std
