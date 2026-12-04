@@ -169,10 +169,20 @@ contract ProvenueCustody {
 
     /// Relayer: the Hedera escrow settled (toBuyer) or refunded (back to seller).
     function release(uint256 id, bool toBuyer, address buyer, bytes32 hederaRef) external {
+        release(id, toBuyer, buyer, buyer, hederaRef);
+    }
+
+    /// Same, with the name token and the resolver admin going to different buyer addresses: a Bloxchain
+    /// Deed Vault administers the resolver itself but holds the name through a ProvenueDeedHolder
+    /// (BasicAccount does not accept ERC-1155).
+    function release(uint256 id, bool toBuyer, address buyerNameHolder, address buyerResolverAdmin, bytes32 hederaRef)
+        public
+    {
         if (msg.sender != relayer) revert NotRelayer();
         Deal storage d = _deals[id];
         if (d.status != Status.IN_CUSTODY) revert BadStatus(d.status);
-        address to = toBuyer ? buyer : d.seller;
+        address to = toBuyer ? buyerNameHolder : d.seller;
+        address admin = toBuyer ? buyerResolverAdmin : d.seller;
         IPermissionedResolver r = IPermissionedResolver(d.resolver);
 
         // 1. revoke every delegated record role before anything moves
@@ -181,7 +191,7 @@ contract ProvenueCustody {
             r.revokeRoles(uint256(keccak256(bytes(keys[i]))), ROLE_SET_TEXT, d.sellerAgent);
         }
         // 2. resolver admin to the new owner, then custody renounces
-        r.grantRootRoles(ALL_RESOLVER_ROLES_AND_ADMIN, to);
+        r.grantRootRoles(ALL_RESOLVER_ROLES_AND_ADMIN, admin);
         r.revokeRootRoles(ALL_RESOLVER_ROLES_AND_ADMIN, address(this));
         // 3. the name (and its registry roles) moves last
         d.status = toBuyer ? Status.RELEASED_TO_BUYER : Status.RETURNED_TO_SELLER;

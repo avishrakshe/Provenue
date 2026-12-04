@@ -106,6 +106,21 @@ importers:
 
   packages/policy: {}
 
+  packages/vault:
+    dependencies:
+      '@bloxchain/contracts':
+        specifier: 2.0.0
+        version: 2.0.0
+      '@bloxchain/sdk':
+        specifier: 2.0.2
+        version: 2.0.2(@bloxchain/contracts@2.0.0)(viem@2.58.10(typescript@5.9.3)(zod@4.6.7))
+      '@provenue/policy':
+        specifier: workspace:*
+        version: link:../policy
+      viem:
+        specifier: 2.58.10
+        version: 2.58.10(typescript@5.9.3)(zod@4.6.7)
+
   packages/x402:
     dependencies:
       '@provenue/policy':
@@ -138,6 +153,9 @@ importers:
       '@provenue/ledger':
         specifier: workspace:*
         version: link:../packages/ledger
+      '@provenue/vault':
+        specifier: workspace:*
+        version: link:../packages/vault
       viem:
         specifier: 2.58.10
         version: 2.58.10(typescript@5.9.3)(zod@4.6.7)
@@ -218,6 +236,20 @@ packages:
     engines: {node: '>=14.21.3'}
     cpu: [x64]
     os: [win32]
+
+  '@bloxchain/contracts@2.0.0':
+    resolution: {integrity: sha512-aI80Y5EgC7Jd9VZl24eoAIie9TFXOCu91/2vvAxYp083CBpjbKh27Gka2eSMxfG2e3eTdC5InJu5/xY1OsY3+w==}
+    engines: {node: '>=18.20.5'}
+
+  '@bloxchain/sdk@2.0.2':
+    resolution: {integrity: sha512-A/5vAx+YLsPHKGrt2ojGiMYmuAp2i2w+Sll4xNudMc3kQGGxpeokK8wwkQ7LljAXivPENADliJIM4K6KzLQ2bA==}
+    engines: {node: '>=18.20.5'}
+    peerDependencies:
+      '@bloxchain/contracts': ^2.0.0
+      viem: ^2.49.4
+    peerDependenciesMeta:
+      '@bloxchain/contracts':
+        optional: true
 
   '@esbuild/aix-ppc64@0.28.2':
     resolution: {integrity: sha512-XExcO+dvLKvVtNTibSTBej1NCAbaGhWn9Ww1ZPx80qsahhPFe/8jgWP0IchNe0F3HwkU7n8ejhH8bjonqht8mQ==}
@@ -459,6 +491,14 @@ packages:
   '@noble/hashes@2.4.0':
     resolution: {integrity: sha512-X5XaVWZIBCT7HHZGm5I7ZQXDwLG+bGXuSrMQAW+7Zvl87h1kmc1ZB1VSRJcpUfoUrGQp4Fkoxm5kZ+Ms+aW+eA==}
     engines: {node: '>= 20.19.0'}
+
+  '@openzeppelin/contracts-upgradeable@5.6.1':
+    resolution: {integrity: sha512-n4a/vfRs114lXyUdYg7pyY8LvFKWvCDF5lEcRRAVxap8g6ZEdLqm+9tmt2zTtRHcNMxTYp9y5t6KBof4tHp7Og==}
+    peerDependencies:
+      '@openzeppelin/contracts': 5.6.1
+
+  '@openzeppelin/contracts@5.6.1':
+    resolution: {integrity: sha512-Ly6SlsVJ3mj+b18W3R8gNufB7dTICT105fJhodGAGgyC2oqnBAhqSiNDJ8V8DLY05cCz81GLI0CU5vNYA1EC/w==}
 
   '@oxc-project/types@0.160.0':
     resolution: {integrity: sha512-gw4k9syEmnckbOgw2A2FU1TBDdX9hfwV9jEn/uio65pguPzwWiXQS3OIJDMEhv9m06tj9XiEe6RoD0YA+LgreA==}
@@ -1664,6 +1704,17 @@ snapshots:
   '@biomejs/cli-win32-x64@2.6.10':
     optional: true
 
+  '@bloxchain/contracts@2.0.0':
+    dependencies:
+      '@openzeppelin/contracts': 5.6.1
+      '@openzeppelin/contracts-upgradeable': 5.6.1(@openzeppelin/contracts@5.6.1)
+
+  '@bloxchain/sdk@2.0.2(@bloxchain/contracts@2.0.0)(viem@2.58.10(typescript@5.9.3)(zod@4.6.7))':
+    dependencies:
+      viem: 2.58.10(typescript@5.9.3)(zod@4.6.7)
+    optionalDependencies:
+      '@bloxchain/contracts': 2.0.0
+
   '@esbuild/aix-ppc64@0.28.2':
     optional: true
 
@@ -1843,6 +1894,12 @@ snapshots:
   '@noble/hashes@2.2.0': {}
 
   '@noble/hashes@2.4.0': {}
+
+  '@openzeppelin/contracts-upgradeable@5.6.1(@openzeppelin/contracts@5.6.1)':
+    dependencies:
+      '@openzeppelin/contracts': 5.6.1
+
+  '@openzeppelin/contracts@5.6.1': {}
 
   '@oxc-project/types@0.160.0': {}
 

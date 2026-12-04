@@ -9,6 +9,7 @@
     "@provenue/ens": "workspace:*",
     "@provenue/hedera": "workspace:*",
     "@provenue/ledger": "workspace:*",
+    "@provenue/vault": "workspace:*",
     "viem": "2.58.10"
   }
 }
