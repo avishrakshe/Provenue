@@ -7,7 +7,7 @@ Where official docs and the build prompt disagreed, the docs won. Each decision 
 - Windows Application Control blocks `forge.exe` and `biome.exe` on this machine. Foundry runs from WSL Ubuntu (`~/.foundry/bin/forge`, v1.8.3) against the repo on `/mnt/d`.
 
 ## 1. Both Hedera tracks with one project?
-- TODO: confirm on the ETHGlobal submission form. Plan: enter Most Profitable Agent with the Auditor. Enter Smartest DeFi Agent with Holdco if allowed; otherwise present Holdco as the Auditor's biggest customer.
+- The prize page lists Most Profitable Agent and Smartest DeFi Agent as separate tracks, each with its own requirements. Plan: Auditor → Most Profitable, Holdco → Smartest DeFi. TODO: confirm on the submission form that one project can select both.
 
 ## 2. ENSv2 on Sepolia
 - Deployments come from https://docs.ens.domains/learn/deployments ("Sepolia (ENSv2)" table). `scripts/gen-ens-deployments.ts` scrapes them into `packages/ens/src/deployments.generated.ts` (40 contracts). App code imports only that file.
@@ -15,8 +15,20 @@ Where official docs and the build prompt disagreed, the docs won. Each decision 
   - Registry and registrar: `ETHRegistry`, `ETHRegistrar`
   - Resolver template: `PermissionedResolverImpl`
   - Factory: `VerifiableFactory`
-- TODO: `.eth` registration flow on ETHRegistrar v2 (commit/reveal or direct), and the PermissionedResolver deploy through VerifiableFactory.
-- TODO: the exact `grantSetterRoles` ABI.
+- **The deployed Sepolia ENSv2 (contracts-v2 @ `5026725d`) differs from the `main` branch. The docs describe the deployed version, and we follow it.** ABIs are vendored from `contracts/deployments/sepolia/*.json` at that commit into `packages/ens/abi`.
+  - **Resolver:** `grantSetterRoles(bytes setter, address account)`. The resource is `keccak256(key)` for text/data and `keccak256(abi.encodePacked(coinType))` for addresses, so roles are per **resolver instance + record argument**, not per name. That is why each listing gets its own resolver.
+  - **Setters are name-based (DNS-encoded):** `setText(bytes name,string key,string value)`, `setData(bytes name,string key,bytes value)`, `setAddress(bytes name,uint256 coinType,bytes addr)`.
+  - **`initialize((address account,uint256 roleBitmap)[] grants, bytes[] calls)`.** Role bits: SET_ADDRESS 1<<0, SET_TEXT 1<<4, SET_CONTENTHASH 1<<8, SET_ABI 1<<12, SET_INTERFACE 1<<16, SET_NAME 1<<20, SET_DATA 1<<24, LINK 1<<28; admin = role<<128.
+  - **Registry:** has `TransferUnsafeWithMultipleAssignees`, `unsafeTransfer`, `getTokenId`, `grantRoles`/`revokeRoles` (ROLE_SET_RESOLVER 1<<24, ROLE_SET_SUBREGISTRY 1<<20, ROLE_CAN_TRANSFER_ADMIN (1<<28)<<128).
+  - **ETHRegistrar:** commit/reveal, `register(label, owner, secret, subregistry, resolver, duration, paymentToken, referrer)`. MIN_COMMITMENT_AGE 60 s, MAX 86400 s, MIN_REGISTER_DURATION 28 days. Pay with Sepolia MockUSDC (accepted by the oracle; `mint` is public).
+  - **VerifiableFactory:** `deployProxy(impl, salt, initData) returns (address)`.
+  - `provenue.eth` was available on 2026-12-05 (`scripts/ens-probe.ts`).
+- **Fork-proven** (`contracts/sepolia`, `forge test` against the real Sepolia ENSv2 deployment):
+  - custody listing with its own resolver, payment address = escrow through the Universal Resolver
+  - seller allowed to update `agent-endpoint[x402]`, but `setAddress`, `payment-preference` and undelegated keys revert
+  - release revokes delegations first, then hands over admin and the name; refund returns the name to the seller
+  - a role change regenerates the token id (STALE)
+  - `TransferUnsafeWithMultipleAssignees` fires when others hold roles
 
 ## 3. ENSIP specs (fetched 2026-12-05, all drafts)
 - **ERC-7930 v1:** `0x0001 | chainType(2) | refLen(1) | ref | addrLen(1) | addr`; eip155 = `0x0000`.
