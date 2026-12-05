@@ -2,9 +2,9 @@
   "root": "provenue.eth",
   "owner": "0x6E3eFc2071BcFd792d795435d2c0EFD3c1C5a1bF",
   "txs": [
-    "records audit.provenue.eth (7): https://sepolia.etherscan.io/tx/0x44c33e40f0278890e461690799425d793cb8eea5c273d8c928c4a1d0e41ea5f9",
-    "records holdco.provenue.eth (5): https://sepolia.etherscan.io/tx/0x266565a7b168f863422fa5adf17313eebfa33ba7e5d4bf61cf86d6ed19ae6a33",
-    "records market.provenue.eth (4): https://sepolia.etherscan.io/tx/0xaa130d8195cf0a15185e2e4207ae6543e97ea997d19ff092ecc364e1036918fc"
+    "records audit.provenue.eth (9): https://sepolia.etherscan.io/tx/0x8626111ea9736b08b63c30a610c6503e8719f34c4662426ce1001346cad542d3",
+    "records holdco.provenue.eth (9): https://sepolia.etherscan.io/tx/0xca07ab105d03a986627378a4e44b0b1aa1b7deb7370c36336cde2f1a59d830c2",
+    "records market.provenue.eth (8): https://sepolia.etherscan.io/tx/0xe5a14a8683e89eefe81ea02863c3aaa8b39762d54b246666025084d9c17ff3d4"
   ],
   "userRegistry": "0xeBb8F8016977D76afbF077d3dBD2521b2E20A3be",
   "audit.provenue.eth": {

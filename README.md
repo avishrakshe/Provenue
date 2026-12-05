@@ -159,9 +159,42 @@ pnpm --filter @provenue/relayer start        # relayer
 pnpm web                                     # site
 ```
 
-## Deployed
+## Deployed (testnets)
 
-Addresses and explorer links are written to `deployments/` by the setup scripts. Every on-chain claim on the site links to HashScan or Sepolia Etherscan.
+**Live site:** https://provenue.vercel.app · **Auditor (x402):** https://provenue-auditor.vercel.app (discover it via `audit.provenue.eth`, or in the Blocky402 testnet bazaar)
+
+**Hedera testnet**
+
+| What | Id |
+|---|---|
+| Auditor account (earns + spends) | [`0.0.11738099`](https://hashscan.io/testnet/account/0.0.11738099) |
+| Holdco account | [`0.0.11738100`](https://hashscan.io/testnet/account/0.0.11738100) · treasury (human key) [`0.0.11738102`](https://hashscan.io/testnet/account/0.0.11738102) |
+| HCS books (revenue/cost + Merkle anchors) | [`0.0.11738150`](https://hashscan.io/testnet/topic/0.0.11738150) |
+| HCS audit attestations | [`0.0.11738151`](https://hashscan.io/testnet/topic/0.0.11738151) |
+| HCS holdco decisions | [`0.0.11738159`](https://hashscan.io/testnet/topic/0.0.11738159) |
+| HCS relayer actions | [`0.0.11738160`](https://hashscan.io/testnet/topic/0.0.11738160) |
+| HCS market (open) | [`0.0.11738155`](https://hashscan.io/testnet/topic/0.0.11738155) |
+
+- **First cost paid to another team's agent:** the Auditor paid `oracle7.lien.eth` (`0.0.11716440`) over x402 for an HBAR-USD quote. It is booked as a cost row on the books topic.
+- **x402 payments so far** come only from the builder's own wallets. They are booked as **TEST** and excluded from P&L, which is why the site shows 0 audits sold until outside customers pay.
+- **Known issue:** the copy of the Auditor running on Vercel cannot yet complete the oracle7 purchase (the seller rejects the payment it sends), while the same code succeeds when run locally. Both cost rows so far came from local runs, from the Auditor's own account.
+
+**Sepolia (ENSv2 + Bloxchain)**
+
+| What | Address / tx |
+|---|---|
+| `provenue.eth` registration | [tx](https://sepolia.etherscan.io/tx/0x48077f7bece3e022c8acd1773accb068c03dc8e988bdbd8af6577b1828d94771) · UserRegistry `0xeBb8F8016977D76afbF077d3dBD2521b2E20A3be` |
+| `audit.provenue.eth` resolver | `0x728c4DC8E3f8d82856D4D8B47B7ee82DeBeb2FDA` |
+| `holdco.provenue.eth` resolver | `0x85D81793Ca7051ABfB5A5826eAaeB641f57e1bEa` |
+| `market.provenue.eth` resolver | `0xb2215B907Dc0b45d87D58c7090B1FD2beAb8AaEa` |
+| ProvenueCustody | [`0x33a08171002949f9fa0efb1a61dbdaa6d396c552`](https://sepolia.etherscan.io/address/0x33a08171002949f9fa0efb1a61dbdaa6d396c552) |
+| Deed Vault (Bloxchain BasicAccount) | [`0xf3D52597F6DeBA957a92f2CF7c10f223cE8cC22b`](https://sepolia.etherscan.io/address/0xf3D52597F6DeBA957a92f2CF7c10f223cE8cC22b) · DeedHolder `0xdab2ea98bd186f9200eed2e788f3595debc92c3f` |
+| **Allowed** (holdco `setText`, reviewer broadcasts) | [`0x810f…e96f`](https://sepolia.etherscan.io/tx/0x810f0dd16c09b4880c688f99d17fce394fadb7254187530dfe7934727052e96f) |
+| **Rejected on-chain:** holdco name transfer, `NoPermission` | [`0xc96d…2d68`](https://sepolia.etherscan.io/tx/0xc96d9b787c8fb8a175696693111b6834b2a8a1174a80572822f69ae8e2872d68) |
+| **Rejected on-chain:** non-allowlisted target, `TargetNotWhitelisted` | [`0x1847…9e67`](https://sepolia.etherscan.io/tx/0x1847d2006a84debde0bc63801b83898ffec03360a1827cc3ca6a8f8f8a279e67) |
+| **Delayed release** (owner, time-locked) | [`0xf743…a254`](https://sepolia.etherscan.io/tx/0xf7433478e5f74f896410b1c0b6c24c3f78de4a99112041c1a0e78a9c0ec3a254), PENDING |
+
+Machine-readable copies: `deployments/ens-sepolia.json`, `deployments/vault-sepolia.json`, `deployments/custody-sepolia.json`.
 
 ## What's new, and prior art
 

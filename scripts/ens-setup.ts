@@ -189,7 +189,8 @@ const agents: AgentSpec[] = [
       `Deep audit: POST ${auditorUrl}/v1/audit/deep, ${process.env.PRICE_DEEP_USD ?? '0.50'} USD.`,
       'Output: verified external revenue, authenticity score, flags; attested on HCS.',
     ].join('\n'),
-    endpoints: { x402: auditorUrl, ...(auditorUrl ? { mcp: `${auditorUrl}/mcp` } : {}), ...(webUrl ? { web: `${webUrl}/audit` } : {}) },
+    // only endpoints that actually exist are published (no MCP endpoint yet)
+    endpoints: { x402: auditorUrl, ...(webUrl ? { web: `${webUrl}/audit` } : {}) },
     ownedKeys: (process.env.AUDITOR_OWNED_ACCOUNT_KEYS ?? '').split(',').filter(Boolean) as Hex[],
     erc8004Id: process.env.AUDITOR_ERC8004_ID,
   },
@@ -229,6 +230,8 @@ for (const a of agents) {
   t('description', a.description)
   t('alias', a.label)
   for (const [p, url] of Object.entries(a.endpoints)) if (url) t(agentEndpointKey(p), url)
+  // clear endpoints this agent does not (or no longer) serve, so ENS never advertises a dead URL
+  for (const p of ['x402', 'mcp', 'a2a', 'web']) if (!a.endpoints[p]) t(agentEndpointKey(p), '')
   calls.push(
     encodeFunctionData({
       abi: PermissionedResolverImplAbi,
