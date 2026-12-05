@@ -169,7 +169,8 @@ export function buildApp(d: {
         { id: 'report', method: 'GET', path: '/v1/audit/{hcsSequence}', priceUsd: 0 },
         { id: 'books', method: 'GET', path: '/v1/books', priceUsd: 0 },
       ],
-      mcp: `${cfg.publicUrl}/mcp`,
+      ens: cfg.name,
+      directory: 'Blocky402 bazaar (x402 discovery)',
     }),
   )
 

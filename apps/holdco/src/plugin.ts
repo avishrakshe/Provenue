@@ -55,6 +55,8 @@ export function makeCapabilities(cfg: HoldcoConfig, hiero: HieroClient) {
       return (BigInt(amount) * BigInt(r.cent_equivalent) * 10_000n) / (BigInt(r.hbar_equivalent) * 100_000_000n)
     },
     history: state,
+    // pay audits in USDC when holdco holds it, otherwise HBAR
+    assetPreference: (process.env.HOLDCO_PAY_ASSET ?? 'USDC') === 'HBAR' ? ['0.0.0', cfg.usdc] : [cfg.usdc, '0.0.0'],
     onDecision: (a, d) => {
       if (d.verdict === 'allow') spent.push({ ...a, kind: 'buy_audit' })
     },

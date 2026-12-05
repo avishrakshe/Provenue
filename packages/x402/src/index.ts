@@ -30,6 +30,8 @@ export interface PayingClientOptions {
   /** Prior allowed spends, for daily/velocity caps. */
   readonly history: () => PolicyState
   readonly onPaid?: (r: PaymentRecord) => Promise<void> | void
+  /** Order in which to pay when a seller accepts several assets, e.g. ['0.0.429274', '0.0.0'] (USDC first, then HBAR). */
+  readonly assetPreference?: readonly string[]
   readonly onDecision?: (a: Action, d: Decision) => void
 }
 
@@ -50,6 +52,14 @@ export function payingFetch(o: PayingClientOptions): typeof fetch {
   // x402's built-in spend controls only recognise stablecoins and would silently drop HBAR quotes.
   // Every payment here is gated by @provenue/policy (per-action, daily, velocity caps) instead.
   client.setSpendControls(false)
+  // Core pays the first acceptable requirement; reorder by our asset preference (e.g. pay HBAR when we hold no USDC).
+  if (o.assetPreference?.length) {
+    const rank = (asset: string) => {
+      const i = o.assetPreference!.indexOf(asset)
+      return i < 0 ? o.assetPreference!.length : i
+    }
+    client.registerPolicy((_v, accepts) => [...accepts].sort((a, b) => rank(a.asset) - rank(b.asset)))
+  }
   let lastRequirement: { payTo: string; asset: string; amount: string; usd: bigint } | null = null
 
   // Policy gate: runs before the payment payload is created (and therefore before anything is signed).
