@@ -78,7 +78,7 @@ const recordTx = (label: string, h: Hex) => {
 
 async function send(label: string, address: Address, abi: unknown, functionName: string, args: unknown[]) {
   const h = await wallet.writeContract({ address, abi: abi as never, functionName: functionName as never, args: args as never })
-  const r = await pub.waitForTransactionReceipt({ hash: h })
+  const r = await pub.waitForTransactionReceipt({ hash: h, timeout: 600_000 })
   if (r.status !== 'success') throw new Error(`${label} reverted ${h}`)
   recordTx(label, h)
   return r
