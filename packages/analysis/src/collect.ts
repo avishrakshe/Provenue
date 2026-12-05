@@ -1,5 +1,5 @@
 import { type AnalysisConfig, DEFAULT_CONFIG, isSystemAccount } from './config'
-import { type MirrorLike, parseTs, transfersFromMirrorTx, txPayer } from './mirror'
+import { type MirrorLike, type MirrorTx, parseTs, transfersFromMirrorTx, txPayer } from './mirror'
 import type { AccountInfo, AssetInfo, Snapshot, Transfer } from './types'
 
 export interface CollectOptions {
@@ -16,6 +16,23 @@ export interface CollectOptions {
   readonly historyLimit?: number
   readonly now?: number
   readonly config?: AnalysisConfig
+}
+
+/**
+ * Who created an account, from its creation transaction. Normally the fee payer. An EVM transaction sent
+ * through a JSON-RPC relay (ETHEREUMTRANSACTION) is fee-paid by the relay's operator, a public hub shared
+ * by everyone using that relay, so the creator is the account the transaction debited most (the EOA
+ * that signed it, paying gas and any value); the relay only if nothing else was debited.
+ */
+export function creatorOf(tx: MirrorTx): string {
+  const payer = txPayer(tx.transaction_id)
+  if (tx.name !== 'ETHEREUMTRANSACTION') return payer
+  let best: { account: string; amount: bigint } | null = null
+  for (const t of tx.transfers ?? []) {
+    const amount = BigInt(t.amount)
+    if (amount < 0n && !isSystemAccount(t.account) && (!best || amount < best.amount)) best = { account: t.account, amount }
+  }
+  return best?.account ?? payer
 }
 
 /**
@@ -46,10 +63,11 @@ export async function collectSnapshot(mirror: MirrorLike, o: CollectOptions): Pr
 
   async function load(id: string): Promise<void> {
     if (accounts[id] || isSystemAccount(id) || Object.keys(accounts).length >= maxAccounts) return
-    const [info, txs] = await Promise.all([
-      mirror.account(id),
-      mirror.transactions(id, { order: 'asc', limit: historyLimit, maxPages: 1 }),
-    ])
+    // An unbounded ascending query returns an empty first page on the mirror node (it scans a recent time
+    // window and hands back only a `next` link), so history is read from the account's creation onwards.
+    const info = await mirror.account(id)
+    const from = info?.created_timestamp ? Math.floor(parseTs(info.created_timestamp)) : undefined
+    const txs = await mirror.transactions(id, { order: 'asc', limit: historyLimit, maxPages: 1, ...(from !== undefined ? { fromTs: from } : {}) })
     const transfers = txs.flatMap(transfersFromMirrorTx)
     const inbound = transfers.filter((t) => t.to === id && t.from !== id)
     const counterparties = new Set<string>()
@@ -58,11 +76,11 @@ export async function collectSnapshot(mirror: MirrorLike, o: CollectOptions): Pr
       if (other && !isSystemAccount(other)) counterparties.add(other)
     }
     const createdTs = info?.created_timestamp ? parseTs(info.created_timestamp) : null
-    // The first transaction in an account's history is the one that created it; its fee payer created it.
+    // The first transaction in an account's history is the one that created it.
     const first = txs[0]
     const isCreation = !!first && createdTs !== null && Math.abs(parseTs(first.consensus_timestamp) - createdTs) < 1
     if (isCreation) creationTx[id] = first.transaction_id
-    const createdBy = isCreation ? txPayer(first.transaction_id) : null
+    const createdBy = isCreation ? creatorOf(first) : null
     accounts[id] = {
       id,
       createdTs,
