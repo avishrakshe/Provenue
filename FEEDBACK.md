@@ -47,5 +47,7 @@ Collected while building Provenue (ETHGlobal Agentic Markets, December 2026). Ev
 
 ### Notes
 - **Explicit header.** The required `x-universal-router-version` header is easy to miss; we pin it as a constant.
+- **Our own bugs, caught with the official `swap-integration` skill:** we first wrapped the quote as `{ quote }` in `/swap` (the API wants the quote response spread into the body, with `permitData`/`permitTransaction` stripped), and sent numeric `tokenInChainId`. Both are fixed. A runtime schema hint naming the offending field would save the next builder this.
+- **Smart accounts and approvals.** For a smart-account swapper that cannot sign Permit2 messages, the legacy approval path (approve the Universal Router) plus CLASSIC routing is the right combination. This was only clear from the skill, not the API reference.
 - **No `swapper` override.** The API assumes `swapper` is the account that will submit. For smart accounts (Bloxchain, Safe) the swapper is the account but the broadcaster sends the tx. A documented "smart account swapper" mode with an explicit `recipient` would help.
 - **Liquidity.** Sepolia WETH/USDC quote liquidity is thin; results are recorded in NOTES.md after live runs.
