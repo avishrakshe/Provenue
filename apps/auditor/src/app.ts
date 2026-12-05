@@ -5,7 +5,7 @@ import { paymentMiddleware, x402ResourceServer } from '@x402/hono'
 import { type Context, Hono } from 'hono'
 import { cors } from 'hono/cors'
 import { pnl } from '@provenue/ledger'
-import { toJson } from '@provenue/analysis'
+import { DEFAULT_CONFIG, toJson } from '@provenue/analysis'
 import { hashscanTopic, type MirrorClient } from '@provenue/hedera'
 import { microsToUsd } from '@provenue/policy'
 import { type Auditor, AuditError } from './audit'
@@ -162,6 +162,8 @@ export function buildApp(d: {
       network: cfg.network,
       payTo: cfg.accountId,
       attestationSigner: auditor.signerAddress,
+      /** Version of the audit method. A buyer holding a verdict from another version may want a fresh audit. */
+      methodology: DEFAULT_CONFIG.version,
       topics: { books: cfg.booksTopic, attestations: cfg.attestTopic },
       skills: [
         { id: 'audit_quick', method: 'GET', path: '/v1/audit/quick?account=0.0.x|name=foo.eth', priceUsd: cfg.priceQuickUsd, payment: 'x402 exact (USDC or HBAR)' },

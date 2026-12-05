@@ -27,6 +27,8 @@ export interface AuditSummary {
   readonly flagged: { payer: string; flags: string[] }[]
   readonly hcs: string
   readonly reportHash: string
+  /** Audit method version the verdict came from (report configVersion). */
+  readonly methodology: string | null
 }
 
 /** Shared state + capabilities behind the plugin tools (also used directly by the loop). */
@@ -108,6 +110,15 @@ export function makeCapabilities(cfg: HoldcoConfig, hiero: HieroClient) {
       )
     },
 
+    /** The Auditor's current audit-method version, from its free agent card (resolved live from ENS). */
+    async auditorMethodology(): Promise<string | null> {
+      const auditor = await resolveAgent(ens, cfg.auditorEnsName, cfg.network === 'hedera:mainnet' ? 295 : 296, ['x402'])
+      const base = auditor.endpoints.x402
+      if (!base) return null
+      const card = (await (await fetch(`${base.replace(/\/$/, '')}/.well-known/agent.json`)).json()) as { methodology?: string }
+      return card.methodology ?? null
+    },
+
     /** Buys a Proof-of-Real-Revenue audit. The Auditor's endpoint is resolved live from ENS. */
     async buyAudit(subject: { account?: string; name?: string }): Promise<AuditSummary> {
       const auditor = await resolveAgent(ens, cfg.auditorEnsName, cfg.network === 'hedera:mainnet' ? 295 : 296, ['x402'])
@@ -130,8 +141,10 @@ export function makeCapabilities(cfg: HoldcoConfig, hiero: HieroClient) {
         payerCount: number
         concentration: { topPayerShareBps: number }
         payers: { payer: string; verified: boolean; flags: { code: string }[] }[]
+        configVersion?: string
       }
       return {
+        methodology: r.configVersion ?? null,
         verdict: r.verdict,
         score: r.authenticityScore,
         totalUsd: usdc6(BigInt(r.totalRevenueUsdMicros)),

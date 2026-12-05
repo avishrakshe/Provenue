@@ -70,6 +70,23 @@ export class EnsReader {
     }
   }
 
+  /** The resolver serving `name` (the Universal Resolver returns it alongside any record lookup). */
+  async resolverOf(name: string): Promise<Address | null> {
+    const node = namehash(normalize(name))
+    const data = encodeFunctionData({ abi: RESOLVER_ABI, functionName: 'text', args: [node, 'description'] } as never)
+    try {
+      const [, resolver] = (await this.client.readContract({
+        address: this.universalResolver,
+        abi: UR_ABI,
+        functionName: 'resolve',
+        args: [dnsEncode(name), data],
+      } as never)) as readonly [Hex, Address]
+      return resolver
+    } catch {
+      return null
+    }
+  }
+
   async text(name: string, key: string): Promise<string | null> {
     const r = await this.call(name, 'text', [key])
     if (!r || r === '0x') return null

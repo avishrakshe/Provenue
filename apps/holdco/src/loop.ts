@@ -17,6 +17,7 @@ export async function cycle(caps: Capabilities, hiero: HieroClient, run: Run, lo
   const prior = await priorDecisions(caps.mirror, cfg.decisionsTopic, cfg.accountId)
   const reauditSeconds = Number(process.env.HOLDCO_REAUDIT_HOURS ?? 24) * 3600
   const now = Math.floor(Date.now() / 1000)
+  const methodology = await caps.auditorMethodology().catch(() => null)
   for (const l of listings) {
     if (l.escrowStatus === 'ACTIVE') {
       const r = (await run('accept_or_reject', { listingId: l.listingId })).raw as { done?: boolean; reason?: string; tx?: string }
@@ -37,10 +38,11 @@ export async function cycle(caps: Capabilities, hiero: HieroClient, run: Run, lo
     }
     if (l.escrowStatus !== 'LISTED' && l.escrowStatus !== 'STALE') continue
     const p = prior.get(l.listingId)
-    if (!shouldReaudit(p, now, reauditSeconds)) {
+    if (!shouldReaudit(p, now, reauditSeconds, methodology)) {
       log(`[holdco] ${l.ensName}: already decided (${p?.action}), not buying another audit`)
       continue
     }
+    if (p?.action === 'reject') log(`[holdco] ${l.ensName}: earlier reject rests on audit method ${p.methodology ?? 'unversioned'}, Auditor is now on ${methodology}: re-auditing`)
 
     const subject = auditSubject(l)
     log(`[holdco] ${l.ensName}: auditing ${'account' in subject ? `revenue account ${subject.account} (signed the listing)` : `ENS name ${subject.name}`}`)
@@ -83,6 +85,7 @@ export async function cycle(caps: Capabilities, hiero: HieroClient, run: Run, lo
       txIds,
       model: decidedBy,
       auditHcs: auditRes.hcs,
+      auditMethodology: auditRes.methodology,
     })
     log(`[holdco] ${l.ensName}: ${decision.action} ${decision.amountUsd} (${decision.confidence}) by ${decidedBy} -> HCS ${logged.hashscan}`)
   }

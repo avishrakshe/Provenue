@@ -50,7 +50,9 @@ export function isSystemAccount(id: string): boolean {
 }
 
 export const DEFAULT_CONFIG: AnalysisConfig = {
-  version: 'prr-1.0.0',
+  // 1.1.0: history read from each account's creation (1.0.0 saw none: empty mirror first page), creation
+  // funding is not revenue, contracts deployed over JSON-RPC are created by their signer, not the relay
+  version: 'prr-1.1.0',
   ancestryDepth: 3,
   fundersPerAccount: 3,
   roundTripWindowSec: 7 * 24 * 3600,
