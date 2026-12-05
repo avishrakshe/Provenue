@@ -1,0 +1,23 @@
+{
+  "registry": "0x8004A818BFB912233c491871b3d84c89A494BD9e",
+  "chainId": 296,
+  "agentRegistry": "eip155:296:0x8004A818BFB912233c491871b3d84c89A494BD9e",
+  "agents": {
+    "audit.provenue.eth": {
+      "agentId": "336",
+      "owner": "0x731D6a2C5BcCc55F91987a3155d8e95f7f5925F9",
+      "hederaAccount": "0.0.11738099",
+      "registerTx": "https://hashscan.io/testnet/tx/0x0ab0e1b7cc652c6522d8376371788af897f5084bcaf69a817b50a923b8598629",
+      "uriTx": "https://hashscan.io/testnet/tx/0xb344ccfd09b9be0def034cf1310bb9cf31a0624fbff3f38b7e85364741dd91f5",
+      "ensLinkTx": "https://sepolia.etherscan.io/tx/0x9b1de2ed8f232539e0d3c02c3bd3a480672591b799dd654f12713a0abc3a503d"
+    },
+    "holdco.provenue.eth": {
+      "agentId": "337",
+      "owner": "0x3eBA05549B42bc7555577960BCbF7f669f3b0033",
+      "hederaAccount": "0.0.11738100",
+      "registerTx": "https://hashscan.io/testnet/tx/0x02cca4a35fc0c0439afaea44c3f32f3d3d5fcd21c03855d85323b32865773dc2",
+      "uriTx": "https://hashscan.io/testnet/tx/0xcc9f8dd50031787be63dfeb1e765b732d5626f0d6493be78546548d79ea9646f",
+      "ensLinkTx": "https://sepolia.etherscan.io/tx/0xe3bc86d6e26c75c8f4361b80d2181b8578044d44a8f96c81635efb50d3e19732"
+    }
+  }
+}

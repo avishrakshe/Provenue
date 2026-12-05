@@ -1,4 +1,4 @@
-import { profile, settings } from '@/lib/data'
+import { agentIdentity, profile, settings } from '@/lib/data'
 import { hashscanAccount } from '@provenue/hedera'
 
 export const revalidate = 60
@@ -8,6 +8,7 @@ export default async function AgentPage({ params }: { params: Promise<{ name: st
   const ensName = decodeURIComponent(name)
   const p = await profile(ensName)
   if (!p) return <p className="note">Could not resolve {ensName} on ENSv2 (Sepolia).</p>
+  const id = await agentIdentity(ensName, p.hederaEvmAddress)
   return (
     <>
       <p className="muted mono">resolved live from ENSv2 on Sepolia via the Universal Resolver</p>
@@ -68,6 +69,22 @@ export default async function AgentPage({ params }: { params: Promise<{ name: st
             </ul>
           ) : (
             <p className="muted">(none declared)</p>
+          )}
+        </div>
+        <div className="card">
+          <h3>ERC-8004 identity · ENSIP-25</h3>
+          {id ? (
+            <>
+              <p className="mono">agent #{id.agentId}</p>
+              <p className="small muted mono">{id.agentRegistry}</p>
+              <p>
+                <span className={`pill ${id.ensConfirms ? 'ok' : 'bad'}`}>{id.ensConfirms ? 'ENS confirms the registry entry' : 'ENS does not confirm'}</span>{' '}
+                <span className={`pill ${id.fileNamesEns ? 'ok' : 'bad'}`}>{id.fileNamesEns ? 'registry file names this ENS name' : 'registry file does not name it'}</span>
+              </p>
+              <p className="small muted">owned by the agent&apos;s own Hedera account · services: {id.services.map((s) => s.name).join(', ')}</p>
+            </>
+          ) : (
+            <p className="muted">(not registered)</p>
           )}
         </div>
       </div>

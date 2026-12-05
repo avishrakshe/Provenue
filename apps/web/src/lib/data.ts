@@ -1,5 +1,5 @@
 import 'server-only'
-import { AGENT_CONTEXT, agentEndpointKey, EnsReader, resolveAgent, sepoliaClient } from '@provenue/ens'
+import { AGENT_CONTEXT, agentEndpointKey, EnsReader, findErc8004Identity, resolveAgent, sepoliaClient } from '@provenue/ens'
 import { hashscanTopic, type HederaNetwork, MirrorClient } from '@provenue/hedera'
 import { type LedgerEntry, pnl } from '@provenue/ledger'
 
@@ -23,6 +23,25 @@ const hederaChain = settings.network === 'hedera:mainnet' ? 295 : 296
 
 export const ens = () => new EnsReader(sepoliaClient(settings.sepoliaRpc))
 export const mirror = () => new MirrorClient(settings.network)
+
+/** ERC-8004 identity of an agent name, discovered from its Hedera address and verified both ways (ENSIP-25). */
+export async function agentIdentity(name: string, owner: `0x${string}` | null) {
+  if (!owner) return null
+  const testnet = settings.network === 'hedera:testnet'
+  try {
+    return await findErc8004Identity({
+      ens: ens(),
+      name,
+      owner,
+      chainId: hederaChain,
+      registry: (process.env.ERC8004_REGISTRY?.trim() || undefined) as `0x${string}` | undefined,
+      rpcUrl: testnet ? 'https://testnet.hashio.io/api' : 'https://mainnet.hashio.io/api',
+      mirrorBase: testnet ? 'https://testnet.mirrornode.hedera.com' : 'https://mainnet.mirrornode.hedera.com',
+    })
+  } catch {
+    return null
+  }
+}
 
 export async function profile(name: string) {
   try {
