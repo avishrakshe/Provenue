@@ -132,7 +132,14 @@ if (!recordsOnly) {
         args: [[{ account: owner.address, roleBitmap: R.REGISTRAR | adm(R.REGISTRAR) | R.SET_RESOLVER | adm(R.SET_RESOLVER) | R.RENEW | R.UNREGISTER }]],
       }),
     )
-    console.log(`UserRegistry for ${root}: ${userRegistry}  (set ENS_USER_REGISTRY=${userRegistry})`)
+    console.log(`UserRegistry for ${root}: ${userRegistry}`)
+    {
+      const envUrl = new URL('../.env', import.meta.url)
+      const fs = await import('node:fs')
+      let env = fs.readFileSync(envUrl, 'utf8')
+      env = /^ENS_USER_REGISTRY=.*$/m.test(env) ? env.replace(/^ENS_USER_REGISTRY=.*$/m, `ENS_USER_REGISTRY=${userRegistry}`) : `${env.trimEnd()}\nENS_USER_REGISTRY=${userRegistry}\n`
+      fs.writeFileSync(envUrl, env, { mode: 0o600 })
+    }
   }
   if (available) {
     const secret = keccak256(toHex(`provenue-${Date.now()}`))
@@ -263,5 +270,17 @@ for (const a of agents) {
   console.log(`resolve ${name}: context=${(await ens.text(name, AGENT_CONTEXT))?.slice(0, 40)}... x402=${await ens.text(name, agentEndpointKey('x402'))}`)
 }
 writeFileSync(new URL('../deployments/ens-sepolia.json', import.meta.url), JSON.stringify(out, null, 2))
+// persist registry + resolver addresses so `--records-only` reruns reuse them
+{
+  const envUrl = new URL('../.env', import.meta.url)
+  let env = (await import('node:fs')).readFileSync(envUrl, 'utf8')
+  const setEnv = (n: string, v: string) => {
+    const re = new RegExp(`^${n}=.*$`, 'm')
+    env = re.test(env) ? env.replace(re, `${n}=${v}`) : `${env.trimEnd()}\n${n}=${v}\n`
+  }
+  setEnv('ENS_USER_REGISTRY', userRegistry)
+  for (const a of agents) setEnv(`ENS_RESOLVER_${a.label.toUpperCase()}`, (out[`${a.label}.${root}`] as { resolver: string }).resolver)
+  writeFileSync(envUrl, env, { mode: 0o600 })
+}
 console.log('\nwrote deployments/ens-sepolia.json')
 void ETHRegistryAbi

@@ -20,14 +20,26 @@ const payer = process.env.HEDERA_PAYER_ACCOUNT_ID
 const key = process.env.HEDERA_PAYER_PRIVATE_KEY
 if (!payer || !key) throw new Error('set HEDERA_PAYER_ACCOUNT_ID and HEDERA_PAYER_PRIVATE_KEY (your own wallet)')
 
-const ens = new EnsReader(sepoliaClient(process.env.SEPOLIA_RPC_URL))
-const endpoint = await ens.text(`audit.${root}`, agentEndpointKey('x402'))
+// AUDITOR_URL_OVERRIDE is only for testing a local auditor before its ENS record exists.
+const endpoint =
+  process.env.AUDITOR_URL_OVERRIDE ??
+  (await new EnsReader(sepoliaClient(process.env.SEPOLIA_RPC_URL)).text(`audit.${root}`, agentEndpointKey('x402')))
 if (!endpoint) throw new Error(`audit.${root} has no agent-endpoint[x402] record`)
-console.log(`auditor resolved from ENS: ${endpoint}`)
+console.log(`auditor ${process.env.AUDITOR_URL_OVERRIDE ? '(override)' : 'resolved from ENS'}: ${endpoint}`)
 
 const k = key.replace(/^0x/, '')
 const signer = createClientHederaSigner(payer, /^[0-9a-f]{64}$/i.test(k) ? PrivateKey.fromStringECDSA(k) : PrivateKey.fromStringDer(key), { network })
 const client = new x402Client().register(network, new ExactHederaScheme(signer))
+// PAY_ASSET=HBAR pays with HBAR when the wallet holds no USDC (default: the first option, USDC).
+// x402's default spend controls only know stablecoins; replace them with an explicit cap of our own.
+client.setSpendControls(false)
+client.registerPolicy((_v, accepts) =>
+  accepts.filter((r) =>
+    process.env.PAY_ASSET === 'HBAR'
+      ? r.asset === '0.0.0' && BigInt(r.amount) <= 5n * 100_000_000n // <= 5 HBAR
+      : r.asset !== '0.0.0' && BigInt(r.amount) <= 1_000_000n, // <= $1 USDC
+  ),
+)
 const pay = wrapFetchWithPayment(fetch, client)
 const q = /^(0\.0\.\d+|0x[0-9a-fA-F]{40})$/.test(subject) ? `account=${subject}` : `name=${subject}`
 const res = await pay(`${endpoint.replace(/\/$/, '')}/v1/audit/quick?${q}`)

@@ -103,8 +103,8 @@ export function makeAuditor(deps: {
         ...mirror,
         transactions: mirror.transactions.bind(mirror),
         account: mirror.account.bind(mirror),
-        // value HBAR with the purchased price feed: cents per hbar_equivalent=1
-        exchangeRate: async () => ({ cent_equivalent: Number(price.usdMicrosPerHbar) / 10_000, hbar_equivalent: 1 }),
+        // value HBAR with the purchased price: an integer ratio (USD micros per HBAR = cents per 10_000 HBAR)
+        exchangeRate: async () => ({ cent_equivalent: Number(price.usdMicrosPerHbar), hbar_equivalent: 10_000 }),
       },
       {
         network: cfg.network,

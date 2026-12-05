@@ -1,0 +1,30 @@
+{
+  "root": "provenue.eth",
+  "owner": "0x6E3eFc2071BcFd792d795435d2c0EFD3c1C5a1bF",
+  "txs": [
+    "UserRegistry(provenue.eth): https://sepolia.etherscan.io/tx/0x1f6faef412d35d5645ec9923ff3002a0b5191ce887790c41abbf635e5000cdf1",
+    "commit: https://sepolia.etherscan.io/tx/0xd78daea48492e57ee888aea7d1b1283753d316d230923adf909060e5bc9eb470",
+    "MockUSDC.mint: https://sepolia.etherscan.io/tx/0xf35458e5b96faae2ce8ba73f69b6008f10cc46604bee71d1407557855e946c1f",
+    "MockUSDC.approve: https://sepolia.etherscan.io/tx/0xd4e8e363eef80c04d88625951551a99ede4c290a6f3ba56919bafeee8ba85c22",
+    "register provenue.eth: https://sepolia.etherscan.io/tx/0x48077f7bece3e022c8acd1773accb068c03dc8e988bdbd8af6577b1828d94771",
+    "resolver(audit.provenue.eth): https://sepolia.etherscan.io/tx/0x874eba00e93155d4e85c69ba630151b47f7ad9ed7148ead1a8723eb091b1cc8a",
+    "register audit.provenue.eth: https://sepolia.etherscan.io/tx/0x36bc45108e11e72bfca509637126fc5b112318289eb79280bd794fc35a56ac13",
+    "records audit.provenue.eth (7): https://sepolia.etherscan.io/tx/0xb6b1f969fe34cb6055e57df2b3e1bdc6aabb48df4ed826f1723773f267046d90",
+    "resolver(holdco.provenue.eth): https://sepolia.etherscan.io/tx/0x5b25a242e8a55385a20dce819c37fad977e7309ec9c2509942aad11a96416336",
+    "register holdco.provenue.eth: https://sepolia.etherscan.io/tx/0xa025deaf078301803858adc00a6fa3721d2ca633e545d584ac74cf67cf8d36ce",
+    "records holdco.provenue.eth (5): https://sepolia.etherscan.io/tx/0x4d817ead1227ad2a4400bf372ec75f04b64db58c8fc5196956e18ee5e78e9d4c",
+    "resolver(market.provenue.eth): https://sepolia.etherscan.io/tx/0x9c3732988383c6e570580c105bbfc7deaa284e46c23409b9466f7d224cb61226",
+    "register market.provenue.eth: https://sepolia.etherscan.io/tx/0xe5242a99a6a01fae115ce60ec949bbaaf4e2e82cd3ce5c6d062c047f37200f88",
+    "records market.provenue.eth (4): https://sepolia.etherscan.io/tx/0xa289f8491b483d95fa937ec920ed8e373b70a93c80285dc4f2d85feb100511e4"
+  ],
+  "userRegistry": "0xeBb8F8016977D76afbF077d3dBD2521b2E20A3be",
+  "audit.provenue.eth": {
+    "resolver": "0x728c4DC8E3f8d82856D4D8B47B7ee82DeBeb2FDA"
+  },
+  "holdco.provenue.eth": {
+    "resolver": "0x85D81793Ca7051ABfB5A5826eAaeB641f57e1bEa"
+  },
+  "market.provenue.eth": {
+    "resolver": "0xb2215B907Dc0b45d87D58c7090B1FD2beAb8AaEa"
+  }
+}
