@@ -47,6 +47,9 @@ function keyFrom(s: string) {
 export function payingFetch(o: PayingClientOptions): typeof fetch {
   const signer = createClientHederaSigner(o.accountId, keyFrom(o.privateKey), { network: o.network })
   const client = new x402Client().register(o.network, new ExactHederaScheme(signer))
+  // x402's built-in spend controls only recognise stablecoins and would silently drop HBAR quotes.
+  // Every payment here is gated by @provenue/policy (per-action, daily, velocity caps) instead.
+  client.setSpendControls(false)
   let lastRequirement: { payTo: string; asset: string; amount: string; usd: bigint } | null = null
 
   // Policy gate: runs before the payment payload is created (and therefore before anything is signed).
@@ -61,6 +64,7 @@ export function payingFetch(o: PayingClientOptions): typeof fetch {
       ts: Math.floor(Date.now() / 1000),
     }
     const d = evaluate(action, o.policy, o.history())
+    console.log(`[x402-client] ${o.agent} quote ${req.amount} ${req.asset} -> ${req.payTo}: policy ${d.verdict}${d.verdict === 'allow' ? '' : ` (${d.explanation})`}`)
     o.onDecision?.(action, d)
     if (d.verdict !== 'allow') return { abort: true, reason: d.explanation }
     lastRequirement = { payTo: req.payTo, asset: req.asset, amount: req.amount, usd }

@@ -16,6 +16,21 @@ export interface CostDeps {
   readonly mirrorHbarUsdMicros: () => Promise<bigint>
 }
 
+/** First plausible HBAR/USD price in a feed response (fields differ by seller: price, mid, last, value, median). */
+export function findPrice(j: unknown, depth = 0): number | null {
+  if (depth > 4 || j === null || typeof j !== 'object') return null
+  const o = j as Record<string, unknown>
+  for (const k of ['price', 'mid', 'last', 'median', 'value', 'rate', 'usd']) {
+    const v = Number(o[k])
+    if (typeof o[k] !== 'object' && Number.isFinite(v) && v > 0.0001 && v < 100) return v
+  }
+  for (const v of Object.values(o)) {
+    const p = findPrice(v, depth + 1)
+    if (p !== null) return p
+  }
+  return null
+}
+
 export function makeBuyer(d: CostDeps) {
   const spent: Action[] = []
   const policy = compilePolicy({
@@ -68,12 +83,17 @@ export function makeBuyer(d: CostDeps) {
       try {
         const res = await pay(d.cfg.priceFeedUrl)
         if (res.ok) {
-          const j = (await res.json()) as Record<string, unknown>
-          const p = Number((j.price ?? (j.data as Record<string, unknown> | undefined)?.price ?? j.median) as number)
-          if (Number.isFinite(p) && p > 0) {
+          const j = (await res.json()) as unknown
+          const p = findPrice(j)
+          if (p !== null) {
             hbarUsd = BigInt(Math.round(p * 1_000_000))
             return { usdMicrosPerHbar: hbarUsd, source: d.cfg.priceFeedUrl }
           }
+          console.warn('[auditor] price feed answered without a usable price', JSON.stringify(j).slice(0, 300))
+        } else {
+          const pr = res.headers.get('payment-required')
+          const detail = pr ? Buffer.from(pr, 'base64').toString('utf8').slice(0, 600) : (await res.text()).slice(0, 300)
+          console.warn(`[auditor] price feed ${res.status}: ${detail}`)
         }
       } catch (e) {
         console.warn('[auditor] price feed failed, using mirror rate', e)
