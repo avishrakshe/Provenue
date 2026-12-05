@@ -23,11 +23,11 @@ console.log(`operator ${opId} (${opEvm}) balance ${(bal?.balance.balance ?? 0) /
 
 const client = Client.forTestnet().setOperator(AccountId.fromString(opId), PrivateKey.fromStringECDSA(opKey.slice(2)))
 const roles: [idVar: string, keyVar: string, hbar: number][] = [
-  ['AUDITOR_ACCOUNT_ID', 'AUDITOR_PRIVATE_KEY', 60],
-  ['HOLDCO_ACCOUNT_ID', 'HOLDCO_PRIVATE_KEY', 120],
-  ['HOLDCO_TREASURY_ACCOUNT_ID', 'HOLDCO_TREASURY_PRIVATE_KEY', 20],
-  ['RELAYER_HEDERA_ACCOUNT_ID', 'RELAYER_HEDERA_PRIVATE_KEY', 20],
-  ['SELLER_ACCOUNT_ID', 'SELLER_PRIVATE_KEY', 80],
+  ['AUDITOR_ACCOUNT_ID', 'AUDITOR_PRIVATE_KEY', 40],
+  ['HOLDCO_ACCOUNT_ID', 'HOLDCO_PRIVATE_KEY', 40],
+  ['HOLDCO_TREASURY_ACCOUNT_ID', 'HOLDCO_TREASURY_PRIVATE_KEY', 5],
+  ['RELAYER_HEDERA_ACCOUNT_ID', 'RELAYER_HEDERA_PRIVATE_KEY', 15],
+  ['SELLER_ACCOUNT_ID', 'SELLER_PRIVATE_KEY', 60],
 ]
 // --small: bootstrap with ~1.5 HBAR each when the operator only got a faucet drip; top up later.
 if (process.argv.includes('--small')) for (const r of roles) r[2] = 1.5
@@ -40,7 +40,14 @@ set('HEDERA_OPERATOR_ACCOUNT_ID', opId)
 for (const [idVar, keyVar, hbar] of roles) {
   const existing = process.env[idVar]
   if (existing && existing !== '0.0.') {
-    console.log(`${idVar}=${existing} (kept)`)
+    // top up to the target balance from the operator
+    const cur = ((await mirror.get<{ balance: { balance: number } }>(`/api/v1/accounts/${existing}`))?.balance.balance ?? 0) / 1e8
+    if (cur < hbar * 0.8) {
+      const { TransferTransaction } = await import('@hiero-ledger/sdk')
+      const add = Math.round((hbar - cur) * 1e8) / 1e8
+      await (await new TransferTransaction().addHbarTransfer(opId, new Hbar(-add)).addHbarTransfer(existing, new Hbar(add)).execute(client)).getReceipt(client)
+      console.log(`${idVar}=${existing} (kept; topped up +${add} HBAR)`)
+    } else console.log(`${idVar}=${existing} (kept; ${cur} HBAR)`)
     continue
   }
   const key = PrivateKey.fromStringECDSA((process.env[keyVar] as string).slice(2))

@@ -45,8 +45,17 @@ for (const [env, memo] of [
     out.push(`${env}=${process.env[env]}  (kept)`)
     continue
   }
-  // the market is open to every seller; our own logs are writable only by our key
-  const id = await createTopic(client, memo, env === 'HCS_MARKET_TOPIC' ? undefined : submitKey)
+  // The market is open to every seller. Every other topic is writable only by the agent that writes it:
+  // books + attestations by the Auditor, decisions by Holdco, relayer actions by the relayer.
+  const owner =
+    env === 'HCS_DECISIONS_TOPIC'
+      ? { id: process.env.HOLDCO_ACCOUNT_ID!, key: process.env.HOLDCO_PRIVATE_KEY! }
+      : env === 'HCS_RELAYER_TOPIC'
+        ? { id: process.env.RELAYER_HEDERA_ACCOUNT_ID!, key: process.env.RELAYER_HEDERA_PRIVATE_KEY! }
+        : null
+  const c = owner ? hederaClient({ network, accountId: owner.id, privateKey: owner.key }) : client
+  const id = await createTopic(c, memo, env === 'HCS_MARKET_TOPIC' ? undefined : owner ? parseKey(owner.key) : submitKey)
+  if (owner) c.close()
   out.push(`${env}=${id}`)
 }
 console.log(`\nAdd to .env (${network}):\n${out.join('\n')}`)
