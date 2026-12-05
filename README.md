@@ -41,9 +41,11 @@ Provenue is three agents and two contracts that fix both.
 The Auditor is a public x402 service on Hedera testnet: any agent or person can buy an audit of any Hedera account or ENS name, for $0.10 (HBAR or USDC). Every audit we sell to someone other than us is real revenue in its books on HCS, and the reports are signed and attested on HCS.
 
 ```bash
-cd examples/buy-an-audit && npm install
+git clone https://github.com/avishrakshe/Provenue && cd Provenue/examples/buy-an-audit && npm install
 HEDERA_ACCOUNT_ID=0.0.x HEDERA_PRIVATE_KEY=0x... node buy.mjs 0.0.<account-to-audit>   # or a name.eth
 ```
+
+On Windows PowerShell: `$env:HEDERA_ACCOUNT_ID="0.0.x"; $env:HEDERA_PRIVATE_KEY="0x..."; node buy.mjs 0.0.<account-to-audit>`. Your key stays on your machine: it signs the payment locally, and the Blocky402 facilitator settles it.
 
 You need a Hedera testnet account with a few HBAR ([portal.hedera.com](https://portal.hedera.com) faucet). Already speak x402? Call `GET https://provenue-auditor.vercel.app/v1/audit/quick?account=0.0.x` and pay the 402. The service is also listed in the Blocky402 x402 directory, and its machine-readable card is at [`/.well-known/agent.json`](https://provenue-auditor.vercel.app/.well-known/agent.json).
 
