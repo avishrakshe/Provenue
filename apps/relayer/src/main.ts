@@ -42,6 +42,7 @@ interface ListingMsg {
   listingId: string
   ensName: string
   escrow: string
+  escrowEvm?: `0x${string}`
   custodyDealId?: string
   /** Where the name goes on settlement (the buyer declares it when depositing; for holdco: its DeedHolder + vault). */
   buyerNameHolder?: `0x${string}`
@@ -59,16 +60,37 @@ async function hcs(event: Record<string, unknown>) {
   return hashscanTopic(network, topic, p.sequence)
 }
 
+const hedRpc = network === 'hedera:mainnet' ? 'https://mainnet.hashio.io/api' : 'https://testnet.hashio.io/api'
+const hed = createPublicClient({ transport: http(hedRpc) })
+const ESCROW_BUYER = parseAbi(['function buyer() view returns (address)'])
+const skipped = new Set<string>()
+
+/**
+ * The buyer's instructions for a listing (where the name goes). The market topic is open, so a message is
+ * only trusted if the Hedera account that paid for it IS the escrow's buyer(): otherwise anyone could post
+ * one and have a settled name released to themselves. Latest valid message wins.
+ */
+async function buyerFor(l: ListingMsg, msgs: { payer: string; body: ListingMsg | BuyerMsg | null }[]): Promise<BuyerMsg | null> {
+  if (!l.escrowEvm) return null
+  const buyerEvm = (await hed.readContract({ address: l.escrowEvm, abi: ESCROW_BUYER, functionName: 'buyer' })) as `0x${string}`
+  const buyerId = await mirror.accountIdFor(buyerEvm)
+  if (!buyerId) return null
+  let found: BuyerMsg | null = null
+  for (const m of msgs) {
+    if (m.body?.type === 'provenue.market.buyer' && m.body.listingId === l.listingId && m.payer === buyerId) found = m.body as BuyerMsg
+  }
+  return found
+}
+
 async function tick() {
   const msgs = (await mirror.topicMessages(marketTopic)).map((m) => {
     try {
-      return JSON.parse(m.text) as ListingMsg | BuyerMsg
+      return { payer: m.payer, body: JSON.parse(m.text) as ListingMsg | BuyerMsg }
     } catch {
-      return null
+      return { payer: m.payer, body: null }
     }
   })
-  const listings = msgs.filter((x): x is ListingMsg => x?.type === 'provenue.market.listing' && !!(x as ListingMsg).custodyDealId)
-  const buyers = new Map(msgs.filter((x): x is BuyerMsg => x?.type === 'provenue.market.buyer').map((b) => [b.listingId, b]))
+  const listings = msgs.map((m) => m.body).filter((x): x is ListingMsg => x?.type === 'provenue.market.listing' && !!(x as ListingMsg).custodyDealId)
   for (const l of listings) {
     const d = (await pub.readContract({ address: custody, abi: CUSTODY, functionName: 'deal', args: [BigInt(l.custodyDealId!)] })) as unknown as [{ status: number }, string[]]
     if (d[0].status !== 1) continue // not IN_CUSTODY
@@ -84,9 +106,13 @@ async function tick() {
       } catch {}
     }
     if (!outcome) continue
-    const b = buyers.get(l.listingId)
+    const b = outcome.toBuyer ? await buyerFor(l, msgs) : null
     if (outcome.toBuyer && !b) {
-      await hcs({ action: 'skip', listingId: l.listingId, reason: 'settled but buyer did not declare a name holder' })
+      // log once per run, not every tick
+      if (!skipped.has(l.listingId)) {
+        skipped.add(l.listingId)
+        await hcs({ action: 'skip', listingId: l.listingId, reason: "settled, but no name-holder message from the escrow's buyer account" })
+      }
       continue
     }
     const before = await hcs({ action: 'release.intent', listingId: l.listingId, dealId: l.custodyDealId, toBuyer: outcome.toBuyer, hederaTx: outcome.tx })

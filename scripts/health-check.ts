@@ -43,6 +43,23 @@ for (const k of ['SELLER_SEPOLIA_PRIVATE_KEY', 'ENS_OWNER_PRIVATE_KEY', 'RELAYER
   console.log(`${k.padEnd(30)} ${addr} ${formatEther(await sep.getBalance({ address: addr }))} ETH`)
 }
 
+console.log('--- ENS resolution (live, ENSv2 Sepolia)')
+{
+  const { EnsReader, resolveAgent } = await import('@provenue/ens')
+  const ens = new EnsReader(sep as never)
+  const root = env('ENS_ROOT_NAME') || 'provenue.eth'
+  for (const label of ['audit', 'holdco', 'market', 'weather', 'translate', 'summarize']) {
+    try {
+      const p = await resolveAgent(ens, `${label}.${root}`, 296, ['x402', 'mcp', 'web'])
+      const hed = p.hederaEvmAddress ? (await (await fetch(`${mirror}/api/v1/accounts/${p.hederaEvmAddress}`)).json() as { account?: string }).account ?? p.hederaEvmAddress : '-'
+      const eps = Object.entries(p.endpoints).map(([k, v]) => `${k}=${v}`).join(' ') || '-'
+      console.log(`${label.padEnd(10)} hedera ${String(hed).padEnd(14)} pay-pref ${p.paymentPreference?.length ?? 0}  endpoints ${eps}`)
+    } catch (e) {
+      console.log(`${label.padEnd(10)} ERROR ${(e as Error).message.split('\n')[0]}`)
+    }
+  }
+}
+
 console.log('--- ENS labels under the user registry')
 const reg = env('ENS_USER_REGISTRY') as `0x${string}`
 const abi = parseAbi(['function getTokenId(uint256) view returns (uint256)', 'function ownerOf(uint256) view returns (address)'])

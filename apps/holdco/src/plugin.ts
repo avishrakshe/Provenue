@@ -4,7 +4,8 @@
  */
 import type { Client as HieroClient } from '@hiero-ledger/sdk'
 import { EnsReader, resolveAgent, sepoliaClient } from '@provenue/ens'
-import { MirrorClient } from '@provenue/hedera'
+import { MirrorClient, publish } from '@provenue/hedera'
+import { canonical } from '@provenue/ledger'
 import { type Action, compilePolicy, evaluate, type PolicyState, usdToMicros } from '@provenue/policy'
 import { payingFetch } from '@provenue/x402'
 import { parseAbi } from 'viem'
@@ -61,6 +62,16 @@ export function makeCapabilities(cfg: HoldcoConfig, hiero: HieroClient) {
       if (d.verdict === 'allow') spent.push({ ...a, kind: 'buy_audit' })
     },
   })
+
+  async function announceBuyer(listingId: string) {
+    if (!cfg.nameHolder || !cfg.resolverAdmin) throw new Error('HOLDCO_NAME_HOLDER / HOLDCO_RESOLVER_ADMIN not set: the relayer cannot hand over the name')
+    const p = await publish(
+      hiero,
+      cfg.marketTopic,
+      canonical({ type: 'provenue.market.buyer', v: 1, listingId, buyerNameHolder: cfg.nameHolder, buyerResolverAdmin: cfg.resolverAdmin }),
+    )
+    return { sequence: p.sequence }
+  }
 
   async function liveTokenId(l: Listing & { registry?: `0x${string}` }): Promise<bigint | null> {
     if (!l.registry) return null
@@ -161,7 +172,10 @@ export function makeCapabilities(cfg: HoldcoConfig, hiero: HieroClient) {
       }
       const tx = await evm.deposit(l.escrowEvm, units, observedTokenId, native)
       spent.push(action)
-      return { status: 'deposited' as const, decision, txIds: [tx.approveTx, tx.depositTx].filter((x): x is `0x${string}` => !!x) }
+      // Tell the relayer where the name goes if the deal settles. Posted from holdco's own account: the
+      // relayer only trusts a buyer message whose payer is the escrow's buyer().
+      const buyerMsg = await announceBuyer(l.listingId).catch((e) => ({ error: (e as Error).message }))
+      return { status: 'deposited' as const, decision, buyerMsg, txIds: [tx.approveTx, tx.depositTx].filter((x): x is `0x${string}` => !!x) }
     },
 
     async acceptOrReject(l: Listing) {

@@ -3,7 +3,7 @@
  * act -> HCS decision log. Runs through the Agent Kit API so every action is a `provenue` plugin tool.
  */
 import type { Client as HieroClient } from '@hiero-ledger/sdk'
-import { decide, guard, type DecisionInputs, llmAvailable, valuation } from './decide'
+import { decide, guard, type DecisionInputs, valuation } from './decide'
 import { logDecision, priorDecisions, shouldReaudit } from './decisions'
 import { auditSubject } from './market'
 import type { Capabilities } from './plugin'
@@ -59,7 +59,7 @@ export async function cycle(caps: Capabilities, hiero: HieroClient, run: Run, lo
       treasury: { usdcAvailable: Number(await caps.evm.usdcBalance()) / 1e6, hbarAvailable: Number(await caps.evm.hbarBalanceTinybars()) / 1e8 },
       policy: { perDealCapUsd: cfg.policy.perDealCapUsd, approvalThresholdUsd: cfg.policy.approvalThresholdUsd, minScore: cfg.minScore },
     }
-    const proposed = await decide(cfg.model, inputs)
+    const { decision: proposed, model: decidedBy } = await decide(cfg.model, inputs)
     const { decision, overridden } = guard(proposed, inputs)
     let policyResult = null
     let txIds: string[] = []
@@ -81,9 +81,9 @@ export async function cycle(caps: Capabilities, hiero: HieroClient, run: Run, lo
       overridden,
       policyResult,
       txIds,
-      model: llmAvailable() ? cfg.model : 'rule-based (no LLM key configured)',
+      model: decidedBy,
       auditHcs: auditRes.hcs,
     })
-    log(`[holdco] ${l.ensName}: ${decision.action} ${decision.amountUsd} (${decision.confidence}) -> HCS ${logged.hashscan}`)
+    log(`[holdco] ${l.ensName}: ${decision.action} ${decision.amountUsd} (${decision.confidence}) by ${decidedBy} -> HCS ${logged.hashscan}`)
   }
 }

@@ -4,9 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "tsx watch src/main.ts",
-    "start": "tsx src/main.ts",
-    "attest-earnouts": "tsx src/attest-cli.ts",
+    "dev": "tsx watch --env-file-if-exists=../../.env --env-file-if-exists=../../.env.local src/main.ts",
+    "start": "tsx --env-file-if-exists=../../.env --env-file-if-exists=../../.env.local src/main.ts",
+    "attest-earnouts": "tsx --env-file-if-exists=../../.env --env-file-if-exists=../../.env.local src/attest-cli.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {

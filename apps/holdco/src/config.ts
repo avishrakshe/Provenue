@@ -25,6 +25,9 @@ export function loadConfig() {
     usdc: opt('USDC_TOKEN_ID', network === 'hedera:mainnet' ? '0.0.456858' : '0.0.429274'),
     decisionsTopic: req('HCS_DECISIONS_TOPIC'),
     marketTopic: req('HCS_MARKET_TOPIC'),
+    /** Where an acquired ENS name goes on Sepolia (DeedHolder, governed by the vault) and who administers its resolver (the vault). */
+    nameHolder: opt('HOLDCO_NAME_HOLDER', ''),
+    resolverAdmin: opt('HOLDCO_RESOLVER_ADMIN', ''),
     auditorEnsName: opt('AUDITOR_ENS_NAME', 'audit.provenue.eth'),
     sepoliaRpc: opt('SEPOLIA_RPC_URL', 'https://ethereum-sepolia-rpc.publicnode.com'),
     model: opt('HOLDCO_MODEL', 'anthropic/claude-sonnet-5.5'),
