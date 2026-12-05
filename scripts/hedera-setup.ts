@@ -38,12 +38,15 @@ for (const [env, memo] of [
   ['HCS_BOOKS_TOPIC', 'provenue: agent books (revenue/cost rows + Merkle anchors)'],
   ['HCS_ATTEST_TOPIC', 'provenue: proof-of-real-revenue audit attestations'],
   ['HCS_DECISIONS_TOPIC', 'provenue: holdco decision log'],
+  ['HCS_RELAYER_TOPIC', 'provenue: relayer actions (hedera -> sepolia)'],
+  ['HCS_MARKET_TOPIC', 'provenue: market listings (open: any seller may post)'],
 ] as const) {
   if (process.env[env]) {
     out.push(`${env}=${process.env[env]}  (kept)`)
     continue
   }
-  const id = await createTopic(client, memo, submitKey)
+  // the market is open to every seller; our own logs are writable only by our key
+  const id = await createTopic(client, memo, env === 'HCS_MARKET_TOPIC' ? undefined : submitKey)
   out.push(`${env}=${id}`)
 }
 console.log(`\nAdd to .env (${network}):\n${out.join('\n')}`)

@@ -10,6 +10,9 @@
     "@provenue/hedera": "workspace:*",
     "@provenue/ledger": "workspace:*",
     "@provenue/vault": "workspace:*",
+    "@x402/core": "2.33.0",
+    "@x402/fetch": "2.33.0",
+    "@x402/hedera": "2.33.0",
     "viem": "2.58.10"
   }
 }
