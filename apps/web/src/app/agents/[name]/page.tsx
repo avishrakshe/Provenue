@@ -50,7 +50,25 @@ export default async function AgentPage({ params }: { params: Promise<{ name: st
         </div>
         <div className="card">
           <h3>ENSIP-28 owned accounts</h3>
-          {p.ownedAccounts.length ? <ul>{p.ownedAccounts.map((a) => <li key={a} className="mono">{a}</li>)}</ul> : <p className="muted">(none declared)</p>}
+          {p.ownedAccounts.length ? (
+            <ul>
+              {p.ownedAccounts.map((a) => {
+                const c = p.ownedAccountConsent[a]
+                return (
+                  <li key={a}>
+                    <span className="mono">{a}</span>{' '}
+                    {c?.status === 'valid' ? (
+                      <span className="pill ok" title="EIP-712 consent signed by this account, checked here">consent verified · until {new Date(Number(c.expiresAt) * 1000).toISOString().slice(0, 10)}</span>
+                    ) : (
+                      <span className="pill bad">consent {c?.status ?? 'missing'}</span>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+          ) : (
+            <p className="muted">(none declared)</p>
+          )}
         </div>
       </div>
     </>

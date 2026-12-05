@@ -13,14 +13,16 @@ import {
   http,
   namehash,
   parseAbi,
+  parseAbiParameters,
   type PublicClient,
   toHex,
+  verifyTypedData,
 } from 'viem'
 import { sepolia } from 'viem/chains'
 import { normalize } from 'viem/ens'
 import { ENS_SEPOLIA_V2 } from './deployments.generated'
 import { decodePaymentPreference, type InteropAddress, longZeroToHedera } from './erc7930'
-import { AGENT_CONTEXT, agentEndpointKey, evmCoinType, ownedAccountsKey, PAYMENT_PREFERENCE } from './records'
+import { AGENT_CONTEXT, agentEndpointKey, evmCoinType, ownedAccountConsent, ownedAccountProofKey, ownedAccountsKey, PAYMENT_PREFERENCE } from './records'
 
 export const RESOLVER_ABI = parseAbi([
   'function addr(bytes32 node, uint256 coinType) view returns (bytes)',
@@ -121,6 +123,41 @@ export interface AgentProfile {
   readonly hederaAccountHint: string | null
   /** ENSIP-28 owned accounts on the Hedera chain (EVM addresses). */
   readonly ownedAccounts: readonly Address[]
+  /** ENSIP-28 consent proof of each owned account, checked against the EIP-712 signature and its expiry. */
+  readonly ownedAccountConsent: Readonly<Record<Address, OwnedAccountConsent>>
+}
+
+export type OwnedAccountConsent =
+  | { status: 'valid'; expiresAt: bigint }
+  | { status: 'expired'; expiresAt: bigint }
+  | { status: 'missing' }
+  | { status: 'invalid' }
+
+/** Reads `accounts[<chain>][<account>]` and checks the account really signed consent for this name (ENSIP-28). */
+export async function verifyOwnedAccountConsent(
+  ens: EnsReader,
+  name: string,
+  accountChainId: bigint,
+  account: Address,
+  recordsChainId: number = sepolia.id,
+  now: bigint = BigInt(Math.floor(Date.now() / 1000)),
+): Promise<OwnedAccountConsent> {
+  const proof = await ens.data(name, ownedAccountProofKey(accountChainId, account))
+  if (!proof) return { status: 'missing' }
+  let expiresAt: bigint
+  let signature: Hex
+  try {
+    ;[expiresAt, signature] = decodeAbiParameters(parseAbiParameters('uint256, bytes'), proof) as [bigint, Hex]
+  } catch {
+    return { status: 'invalid' }
+  }
+  const ok = await verifyTypedData({
+    address: account,
+    ...ownedAccountConsent({ name: normalize(name), recordsChainId, accountChainId, account, expiresAt }),
+    signature,
+  }).catch(() => false)
+  if (!ok) return { status: 'invalid' }
+  return expiresAt > now ? { status: 'valid', expiresAt } : { status: 'expired', expiresAt }
 }
 
 export async function resolveAgent(
@@ -150,6 +187,8 @@ export async function resolveAgent(
       owned,
     ) as Address[]
   }
+  const consents = await Promise.all(ownedAccounts.map((a) => verifyOwnedAccountConsent(ens, name, BigInt(hederaChainId), a)))
+  const ownedAccountConsent = Object.fromEntries(ownedAccounts.map((a, i) => [a, consents[i]!])) as Record<Address, OwnedAccountConsent>
   return {
     name,
     context,
@@ -159,5 +198,6 @@ export async function resolveAgent(
     hederaEvmAddress: addr,
     hederaAccountHint: addr ? longZeroToHedera(addr) : null,
     ownedAccounts,
+    ownedAccountConsent,
   }
 }
