@@ -72,6 +72,11 @@ export class BookKeeper {
     return this.state
   }
 
+  /** Publishes a non-ledger marker (e.g. a claim lock) to the books topic; readBooks ignores it. */
+  async mark(msg: Record<string, unknown>): Promise<number> {
+    return (await publish(this.client, this.topic, canonical(msg))).sequence
+  }
+
   entries(): readonly LedgerEntry[] {
     return this.state?.entries ?? []
   }

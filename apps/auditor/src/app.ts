@@ -11,6 +11,7 @@ import { microsToUsd } from '@provenue/policy'
 import { type Auditor, AuditError } from './audit'
 import { type BookKeeper, readBooks } from './books'
 import type { AuditorConfig } from './config'
+import { checkTransfer, isSubject, memoFor, normalizeTxId, wonClaim } from './transfer-pay'
 
 const json = (c: { body: (b: string, s?: number, h?: Record<string, string>) => Response }, v: unknown, status = 200) =>
   c.body(toJson(v), status as 200, { 'content-type': 'application/json' })
@@ -131,6 +132,83 @@ export function buildApp(d: {
 
   app.get('/v1/audit/quick', (c) => handle(c, { account: c.req.query('account'), name: c.req.query('name') }, 'quick'))
   app.post('/v1/audit/deep', async (c) => handle(c, await c.req.json().catch(() => ({})), 'deep'))
+
+  // Pay by plain wallet transfer (for people on the website): quote, then claim with the transaction id.
+  const subjectQuery = (c: Context) => (c.req.query('account') ?? c.req.query('name') ?? '').trim()
+  app.get('/v1/audit/transfer-quote', async (c) => {
+    const subject = subjectQuery(c)
+    if (!isSubject(subject)) return json(c, { error: 'pass ?account=0.0.x or ?name=agent.eth' }, 400)
+    const per = await d.hbarUsdMicros()
+    const tinybars = (BigInt(Math.round(cfg.priceQuickUsd * 1_000_000)) * 100_000_000n) / per + 1n
+    return json(c, {
+      network: cfg.network,
+      payTo: cfg.accountId,
+      memo: memoFor(subject),
+      priceUsd: cfg.priceQuickUsd,
+      hbar: (Number(tinybars) / 1e8).toFixed(8),
+      usdc: { token: cfg.usdc, amount: cfg.priceQuickUsd.toFixed(2) },
+      claimWithin: '24h',
+      claim: 'POST /v1/audit/claim {"txId":"0.0.x@seconds.nanos"}',
+    })
+  })
+
+  const claiming = new Set<string>()
+  app.post('/v1/audit/claim', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { txId?: string }
+    const txId = normalizeTxId(body.txId ?? '')
+    if (!txId) return json(c, { error: 'txId must look like 0.0.1234@1796480130.200091029' }, 400)
+    if (claiming.has(txId)) return json(c, { error: 'this transfer is being claimed right now' }, 409)
+    claiming.add(txId)
+    try {
+      const st = await readBooks(mirror, cfg.booksTopic, cfg.name)
+      if ([...st.entries, ...books.entries()].some((e) => e.hederaTxId === txId)) return json(c, { error: 'this transfer already paid for an audit' }, 409)
+      // the mirror node can trail consensus by a few seconds
+      let tx = null
+      for (let i = 0; i < 6 && !tx; i++) {
+        tx = await mirror.transaction(txId).catch(() => null)
+        if (!tx) await new Promise((r) => setTimeout(r, 2500))
+      }
+      const per = await d.hbarUsdMicros()
+      const chk = checkTransfer(tx as never, { txId, payTo: cfg.accountId, usdc: cfg.usdc, priceUsdMicros: BigInt(Math.round(cfg.priceQuickUsd * 1_000_000)), usdMicrosPerHbar: per, now: Math.floor(Date.now() / 1000) })
+      if (!chk.ok) return json(c, { error: chk.error }, chk.status)
+      const target = /^(0\.0\.\d+|0x[0-9a-fA-F]{40})$/.test(chk.subject) ? { account: chk.subject } : { name: chk.subject }
+      // lock the transfer on HCS: publish a claim marker, then win only if no earlier marker holds it
+      const mySeq = await books.mark({ type: 'provenue.audit.claim', v: 1, txId })
+      let msgs: Awaited<ReturnType<typeof mirror.topicMessages>> = []
+      for (let i = 0; i < 12 && !msgs.some((m) => m.sequence === mySeq); i++) {
+        await new Promise((r) => setTimeout(r, 2000))
+        msgs = await mirror.topicMessages(cfg.booksTopic).catch(() => [])
+      }
+      if (!wonClaim(msgs, txId, mySeq, cfg.accountId)) return json(c, { error: 'this transfer already paid for an audit' }, 409)
+      let out
+      try {
+        out = await auditor.run({ ...target, days: 30, tier: 'quick' })
+      } catch (e) {
+        await books.mark({ type: 'provenue.audit.claim-release', v: 1, txId }).catch(() => undefined)
+        return json(c, { error: `audit failed (your transfer is still unclaimed, try again): ${(e as Error).message}` }, e instanceof AuditError ? e.status : 502)
+      }
+      const test = cfg.ownAccounts.includes(chk.payer)
+      await books
+        .record({
+          kind: 'revenue',
+          network: cfg.network,
+          hederaTxId: txId,
+          asset: chk.asset,
+          amount: chk.amount.toString(),
+          usdMicros: chk.usdMicros.toString(),
+          counterparty: chk.payer,
+          from: chk.payer,
+          to: cfg.accountId,
+          memo: `${test ? 'TEST: ' : ''}transfer ${memoFor(chk.subject)}`,
+          ts: Math.floor(Date.now() / 1000),
+          test,
+        })
+        .catch((e) => console.error('[auditor] could not book transfer revenue', e))
+      return json(c, { ...(out as object), payment: { txId, payer: chk.payer, asset: chk.asset, amount: chk.amount.toString() } })
+    } finally {
+      claiming.delete(txId)
+    }
+  })
 
   // Free: a stored report, straight from HCS.
   app.get('/v1/audit/:seq', async (c) => {

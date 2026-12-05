@@ -40,6 +40,10 @@ Provenue is three agents and two contracts that fix both.
 
 The Auditor is a public x402 service on Hedera testnet: any agent or person can buy an audit of any Hedera account or ENS name, for $0.10 (HBAR or USDC). Every audit we sell to someone other than us is real revenue in its books on HCS, and the reports are signed and attested on HCS.
 
+**From the website, no code:** open [provenue.vercel.app/audit](https://provenue.vercel.app/audit), enter the agent, send the shown amount from any Hedera wallet (HashPack, Blade, Kabila) with the shown memo, and paste the transaction ID. The Auditor checks the transfer on the mirror node and returns the report. Each transfer buys one audit: a claim lock ordered by HCS consensus stops it being used twice (`apps/auditor/src/transfer-pay.ts`).
+
+**From code or an agent:**
+
 ```bash
 git clone https://github.com/avishrakshe/Provenue && cd Provenue/examples/buy-an-audit && npm install
 HEDERA_ACCOUNT_ID=0.0.x HEDERA_PRIVATE_KEY=0x... node buy.mjs 0.0.<account-to-audit>   # or a name.eth
