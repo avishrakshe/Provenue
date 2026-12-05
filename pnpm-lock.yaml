@@ -126,6 +126,18 @@ importers:
         specifier: 3.25.76
         version: 3.25.76
 
+  apps/relayer:
+    dependencies:
+      '@provenue/hedera':
+        specifier: workspace:*
+        version: link:../../packages/hedera
+      '@provenue/ledger':
+        specifier: workspace:*
+        version: link:../../packages/ledger
+      viem:
+        specifier: 2.58.10
+        version: 2.58.10(typescript@5.9.3)(zod@4.6.7)
+
   packages/analysis: {}
 
   packages/ens:

@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "tsx watch src/main.ts",
     "start": "tsx src/main.ts",
+    "attest-earnouts": "tsx src/attest-cli.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {

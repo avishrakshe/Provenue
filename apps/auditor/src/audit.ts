@@ -20,6 +20,10 @@ export interface AuditRequest {
   /** Window in days, ending now (quick: 30, deep: up to 90). */
   readonly days: number
   readonly tier: 'quick' | 'deep'
+  /** Explicit window (earn-out audits); overrides `days`. */
+  readonly window?: { readonly from: number; readonly to: number }
+  /** Extra accounts known to be related (e.g. the seller of an earn-out), on top of ENSIP-28. */
+  readonly extraRelated?: readonly string[]
 }
 
 export interface Report {
@@ -90,7 +94,8 @@ export function makeAuditor(deps: {
   async function run(r: AuditRequest): Promise<AttestedReport> {
     const subject = await subjectFor(r)
     const now = Math.floor(Date.now() / 1000)
-    const window = { from: now - r.days * 86_400, to: now }
+    const window = r.window ?? { from: now - r.days * 86_400, to: now }
+    if (r.extraRelated?.length) subject.declared.push(...r.extraRelated.filter((a) => !subject.declared.includes(a)))
 
     const price = await buyer.hbarPrice()
     const snapshot = await collectSnapshot(
