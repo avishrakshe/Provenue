@@ -74,12 +74,15 @@ export function guard(d: Decision, i: DecisionInputs): { decision: Decision; ove
     return { decision: { ...d, action: 'reject', amountUsd: 0, rationale: `${d.rationale} [guard: ${hard}]` }, overridden: hard }
   }
   const max = Math.min(i.valuation.fairPriceUsd, i.listing.askUsd, i.policy.perDealCapUsd)
-  if ((d.action === 'deposit' || d.action === 'bid') && d.amountUsd > max + 1e-9) {
-    return { decision: { ...d, amountUsd: max, rationale: `${d.rationale} [guard: amount clamped to ${max.toFixed(2)}]` }, overridden: 'amount clamped' }
-  }
-  // the escrow takes exactly the ask; a deposit below ask is really a bid
+  // the escrow pulls exactly the ask, so a deposit is only allowed when the whole ask is justified
   if (d.action === 'deposit' && i.listing.askUsd > max + 1e-9) {
     return { decision: { ...d, action: 'bid', amountUsd: max, rationale: `${d.rationale} [guard: ask above fair price, bidding instead]` }, overridden: 'deposit->bid' }
+  }
+  if (d.action === 'deposit' && Math.abs(d.amountUsd - i.listing.askUsd) > 1e-9) {
+    return { decision: { ...d, amountUsd: i.listing.askUsd, rationale: `${d.rationale} [guard: a deposit is always the ask]` }, overridden: 'deposit=ask' }
+  }
+  if (d.action === 'bid' && d.amountUsd > max + 1e-9) {
+    return { decision: { ...d, amountUsd: max, rationale: `${d.rationale} [guard: amount clamped to ${max.toFixed(2)}]` }, overridden: 'amount clamped' }
   }
   return { decision: d, overridden: null }
 }
