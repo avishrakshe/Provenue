@@ -1,0 +1,1 @@
+{"name":"@provenue/agents","private":true,"type":"module","scripts":{"build":"node build.mjs","typecheck":"tsc --noEmit"},"dependencies":{"@vercel/schedules":"0.0.3"},"devDependencies":{"esbuild":"^0.28.2"}}

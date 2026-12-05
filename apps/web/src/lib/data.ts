@@ -11,6 +11,8 @@ export const settings = {
   marketTopic: process.env.HCS_MARKET_TOPIC ?? '',
   decisionsTopic: process.env.HCS_DECISIONS_TOPIC ?? '',
   relayerTopic: process.env.HCS_RELAYER_TOPIC ?? '',
+  /** ProvenueCustody on Sepolia (holds a business's ENS name during a sale). */
+  custody: process.env.CUSTODY_ADDRESS ?? '',
 }
 export const names = {
   auditor: `audit.${settings.root}`,
@@ -87,6 +89,34 @@ export const attestations = (topic: string) => topicJson<Attestation>(topic, 'pr
 
 export async function agentContext(name: string) {
   return ens().text(name, AGENT_CONTEXT).catch(() => null)
+}
+
+/** HBAR balance and account id of a Hedera account given by EVM address or 0.0.x (null if unknown). */
+export async function hbarAccount(evmOrId: string | null | undefined) {
+  if (!evmOrId) return null
+  const m = mirror()
+  const id = await m.accountIdFor(evmOrId).catch(() => null)
+  if (!id) return null
+  const a = (await m.account(id).catch(() => null)) as { balance?: { balance?: number } } | null
+  return { id, hbar: (a?.balance?.balance ?? 0) / 1e8 }
+}
+
+/** Message count and latest consensus time of an HCS topic. */
+export async function topicActivity(topic: string) {
+  if (!topic) return null
+  const msgs = await mirror().topicMessages(topic).catch(() => null)
+  if (!msgs) return null
+  const last = msgs.at(-1)
+  return { count: msgs.length, last: last ? new Date(Number(last.consensusTimestamp.split('.')[0]) * 1000) : null, hashscan: hashscanTopic(settings.network, topic) }
+}
+
+export function ago(d: Date | null | undefined) {
+  if (!d) return 'never'
+  const s = Math.max(0, Math.round((Date.now() - d.getTime()) / 1000))
+  if (s < 90) return `${s}s ago`
+  if (s < 5400) return `${Math.round(s / 60)} min ago`
+  if (s < 172800) return `${Math.round(s / 3600)} h ago`
+  return `${Math.round(s / 86400)} days ago`
 }
 
 export const usd = (micros: string | bigint | number) => `$${(Number(micros) / 1e6).toFixed(Number(micros) % 10000 === 0 ? 2 : 4)}`

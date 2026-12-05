@@ -147,7 +147,7 @@ Requirements: Node ≥ 22, pnpm, Foundry. On Windows, run Foundry from WSL.
 
 ```bash
 pnpm install
-pnpm test                                    # 64 TS tests
+pnpm test                                    # 68 TS tests
 (cd contracts/hedera && forge test)          # escrow (28 tests incl. fuzz, USDC + native HBAR)
 pnpm tsx scripts/health-check.ts             # read-only: endpoints, balances, ENS labels
 pnpm tsx scripts/native-escrow-livetest.ts   # live testnet: deposit -> HSS finalize -> HBAR payouts (spends test HBAR)
@@ -161,9 +161,11 @@ pnpm --filter @provenue/relayer start        # relayer
 pnpm web                                     # site
 ```
 
+**Always on (cloud):** `apps/agents` is one private scheduled Vercel Function (`provenue-agents`, Vercel Schedules, every 15 min) that runs, per tick, the Auditor's evaluator job, one holdco cycle and one relayer tick, the same code as the local loops above. It has no public URL. Every step is idempotent against chain state and the agents' own HCS logs, and holds only the keys those three agents need (no seller, funder, vault or ENS-owner keys). Deploy: `cd apps/agents && node build.mjs && cd .deploy && vercel deploy --prod`; logs: `vercel logs --deployment provenue-agents.vercel.app`.
+
 ## Deployed (testnets)
 
-**Live site:** https://provenue.vercel.app · **Auditor (x402):** https://provenue-auditor.vercel.app (discover it via `audit.provenue.eth`, or in the Blocky402 testnet bazaar)
+**Live site:** https://provenue.vercel.app (overview, the lifecycle of a sale, and a live status check of every component) · **Auditor (x402):** https://provenue-auditor.vercel.app (discover it via `audit.provenue.eth`, or in the Blocky402 testnet bazaar) · **Agents:** `provenue-agents` (scheduled, no public URL)
 
 **Hedera testnet**
 

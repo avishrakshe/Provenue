@@ -31,3 +31,4 @@ apps/auditor/api/
 apps/auditor/public/
 .env*
 !.env.example
+apps/agents/.deploy/

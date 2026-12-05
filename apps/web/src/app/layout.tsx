@@ -16,6 +16,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             Provenue
           </Link>
           <nav>
+            <Link href="/#how">How it works</Link>
             <Link href="/audit">Audit</Link>
             <Link href="/market">Market</Link>
             <Link href="/ledger">Books</Link>
@@ -24,6 +25,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           </nav>
         </header>
         <main>{children}</main>
+        <footer className="foot muted small">
+          Provenue runs on Hedera testnet and Ethereum Sepolia. Everything on this site is read live from public chain data; nothing is
+          stored here. · <a href="https://github.com/avishrakshe/Provenue">source</a>
+        </footer>
       </body>
     </html>
   )

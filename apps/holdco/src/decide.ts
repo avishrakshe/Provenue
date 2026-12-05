@@ -52,7 +52,8 @@ Use only the numbers provided. Explain your reasoning in 2-5 sentences a human r
 
 /** True when an LLM can be called through the AI Gateway (API key or Vercel OIDC token). */
 export function llmAvailable(): boolean {
-  return !!(process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN)
+  // on a Vercel deployment the gateway authenticates with the function's own per-request OIDC token
+  return !!(process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN || process.env.VERCEL === '1')
 }
 
 /**
