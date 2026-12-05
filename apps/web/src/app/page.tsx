@@ -39,7 +39,7 @@ export default async function Home() {
       runs: 'Vercel Function, always on',
       health: card ? 'ok' : 'bad',
       status: card ? `online · method ${methodology ?? '?'}` : (error ?? 'unreachable'),
-      link: endpoint ? { href: `${endpoint.replace(/\/$/, '')}/.well-known/agent.json`, label: 'agent card' } : undefined,
+      link: endpoint ? { href: `/agents/${names.auditor}#agent-card`, label: 'agent card' } : undefined,
     },
     {
       name: 'holdco',
@@ -63,7 +63,8 @@ export default async function Home() {
       runs: 'Vercel Schedule, every 15 min',
       health: relayer ? 'ok' : 'warn',
       status: `${relayer?.count ?? 0} actions logged${relayer?.last ? `, last ${ago(relayer.last)}` : ''}`,
-      link: relayer ? { href: relayer.hashscan, label: 'relayer log' } : undefined,
+      // the site's own view: explains an empty log, and links each release to Etherscan once there is one
+      link: { href: '/decisions#relayer', label: 'relayer log' },
     },
     {
       name: 'Market',

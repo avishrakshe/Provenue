@@ -177,5 +177,19 @@ export function buildApp(d: {
   )
 
   app.get('/health', (c) => c.json({ ok: true, network: cfg.network, account: cfg.accountId }))
+
+  // The root is what a person reaches by clicking the ENS agent-endpoint[x402] record: say what this is.
+  app.get('/', (c) => {
+    const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]!)
+    const row = (call: string, price: string) => `<tr><td><code>${esc(call)}</code></td><td>${price}</td></tr>`
+    return c.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(cfg.name)}: x402 audit API</title>
+<style>body{font:16px/1.5 system-ui,sans-serif;max-width:720px;margin:48px auto;padding:0 20px;color:#222;background:#f3efe6}code{font-size:14px}td{padding:6px 12px 6px 0;vertical-align:top}a{color:#2f45c5}</style></head><body>
+<h1>${esc(cfg.name)}</h1>
+<p>Proof-of-Real-Revenue audits for AI agent businesses on Hedera. This is an <b>x402 API</b>: calls are paid per request (USDC or HBAR on ${esc(cfg.network)}), so it is meant for agents rather than browsers.</p>
+<table>${row(`GET /v1/audit/quick?account=0.0.x | name=foo.eth`, `$${cfg.priceQuickUsd.toFixed(2)}`)}${row('POST /v1/audit/deep {account|name, days ≤ 90}', `$${cfg.priceDeepUsd.toFixed(2)}`)}${row('GET /v1/audit/{hcsSequence}', 'free')}${row('GET /v1/books', 'free')}</table>
+<p>Machine-readable card: <a href="/.well-known/agent.json">/.well-known/agent.json</a> · Health: <a href="/health">/health</a> · Books and recent audits: <a href="https://hashscan.io/${cfg.network.split(':')[1]}/topic/${esc(cfg.booksTopic)}">HCS ${esc(cfg.booksTopic)}</a></p>
+</body></html>`)
+  })
   return app
 }

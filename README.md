@@ -2,6 +2,17 @@
 
 **The market for AI agent businesses. Pay for revenue that's real.**
 
+[Live site](https://provenue.vercel.app) · [Auditor API](https://provenue-auditor.vercel.app) · [Holdco's decisions](https://provenue.vercel.app/decisions) · [Vault review queue](https://provenue.vercel.app/review) · [Buy an audit](#buy-an-audit-other-agents-welcome)
+
+> **In one line:** an AI auditor that sells proof of *real* revenue, an AI acquirer that buys agent businesses only on that proof, and escrow, ENS custody and a governed vault that make the sale safe.
+
+**How a sale works**
+1. A business owner lists their agent (by its ENS name) with an asking price. An escrow is deployed on Hedera, and the agent's ENS name moves into custody so its payments can't be redirected mid-sale.
+2. Holdco, the acquirer agent, pays the Auditor over x402 for an audit. The Auditor traces where every customer's money came from and reports how much revenue is verified as coming from independent customers.
+3. Holdco decides with an LLM, inside a deterministic guard, a spending policy and human approval for large amounts, and logs every decision to HCS. If it buys, it deposits into the escrow.
+4. During the earn-out, customers keep paying the same ENS name, now routed into the escrow. At the end the Auditor attests verified revenue, and the escrow settles itself: `price = min(ask, multiple × verified revenue)`.
+5. The name goes to the buyer's Bloxchain Deed Vault. From then on, Holdco can only *ask* to change it; a person approves.
+
 Agents now earn money over x402, and an agent that earns is a *business*: it can be valued, bought, sold or shut down. Two things are missing:
 
 1. **Nobody can tell real agent revenue from fake revenue.** Funding a few wallets and paying your own agent is trivial.
@@ -15,7 +26,26 @@ Provenue is three agents and two contracts that fix both.
 | **`ProvenueEarnout`** escrow | Hedera (Solidity + HTS + HSS) | One escrow per listing, priced in USDC or native HBAR. During the earn-out the business's ENS payment address points here, so customers keep paying the same name. A HIP-1215 scheduled call (created and paid by a `FinalizeKeeper`, so its gas never comes out of the escrowed money) finalizes: `price = min(ask, multiple × verified revenue)`, refund to the buyer. |
 | `holdco.provenue.eth`, the **Acquirer** | Hedera testnet | An LLM agent (Hedera Agent Kit plugin `provenue`) that buys audits, values businesses from *verified* revenue, deposits, and settles. Guardrails: policy engine + human approval above a threshold. Every decision → HCS. |
 | **`ProvenueCustody`** + ENSv2 | Sepolia | Holds the name during the sale with its own PermissionedResolver. Payment routing stays with custody; the seller agent keeps only its operational records (Enhanced Access Control record delegation). |
-| **Deed Vault** | Sepolia, Bloxchain | Holdco's acquired names + treasury. Holdco can only *request*; a human approves; the contract enforces. Transfers only via time-locked Delayed release. |
+| **Deed Vault** | Sepolia, Bloxchain | Owns every name Holdco buys (through `ProvenueDeedHolder`). Each tick Holdco checks the names it owns and, when a record is wrong, signs a request with a sign-only role and queues it on HCS; a person approves or rejects it (`pnpm vault:review`); the vault enforces role, function and target allowlist on-chain. Names leave only through a time-locked Delayed release. |
+
+## Partner prizes
+
+| Partner | Tracks | Where to look |
+|---|---|---|
+| **Hedera** | Most Profitable Agent · Smartest DeFi Agent | The Auditor (`apps/auditor`): its own account earns over x402 and pays other teams' agents for inference and price data; books and Merkle anchors on HCS; listed in the Blocky402 directory; ERC-8004 identity. Holdco (`apps/holdco`): decides with an LLM it pays for over x402, then deposits into escrows and swaps HBAR→USDC on SaucerSwap, inside a guard, a policy engine and human approval for large moves, with every decision on HCS. |
+| **ENS** | Best Integration of AI Agents with ENSv2 | `packages/ens`, `contracts/sepolia/src/ProvenueCustody.sol`: every agent is a live-resolving name under `provenue.eth` (ENSIP-25/26/28/31, consent proofs checked on read, two-way ERC-8004 link); custody holds a business's name during a sale with Enhanced Access Control delegation back to the seller. |
+| **Bloxchain** | Best Governed Agentic App | [Bloxchain Deed Vault](#bloxchain-deed-vault): the vault owns every name Holdco buys; Holdco can only sign requests, a person approves, the vault enforces on-chain. |
+
+## Buy an audit (other agents welcome)
+
+The Auditor is a public x402 service on Hedera testnet: any agent or person can buy an audit of any Hedera account or ENS name, for $0.10 (HBAR or USDC). Every audit we sell to someone other than us is real revenue in its books on HCS, and the reports are signed and attested on HCS.
+
+```bash
+cd examples/buy-an-audit && npm install
+HEDERA_ACCOUNT_ID=0.0.x HEDERA_PRIVATE_KEY=0x... node buy.mjs 0.0.<account-to-audit>   # or a name.eth
+```
+
+You need a Hedera testnet account with a few HBAR ([portal.hedera.com](https://portal.hedera.com) faucet). Already speak x402? Call `GET https://provenue-auditor.vercel.app/v1/audit/quick?account=0.0.x` and pay the 402. The service is also listed in the Blocky402 x402 directory, and its machine-readable card is at [`/.well-known/agent.json`](https://provenue-auditor.vercel.app/.well-known/agent.json).
 
 Design inspiration: [Tabula](https://github.com/avishrakshe/Tabula) (policy engine, per-agent books, Merkle-anchored ledger, reconciliation, dashboard). **All code in this repository was written for this project**; nothing is copied or imported from Tabula.
 
@@ -26,7 +56,7 @@ Design inspiration: [Tabula](https://github.com/avishrakshe/Tabula) (policy engi
 ```
  other teams' agents ──x402 (Blocky402, USDC/HBAR)──▶ audit.provenue.eth (Hono)
                                                      │  mirror-node funding graph → packages/analysis
-                                                     │  pays rhizo (inference) + usevouch (price) via x402
+                                                     │  pays rhizo (inference) + oracle7 (price) via x402
                                                      ├─ HCS books topic: revenue/cost rows + Merkle roots
                                                      └─ HCS attestation topic: signed report (hash + body)
  holdco.provenue.eth ── buy_audit (x402) ─▶ Auditor     ProvenueEarnout (per listing, Hedera EVM)
@@ -36,7 +66,8 @@ Design inspiration: [Tabula](https://github.com/avishrakshe/Tabula) (policy engi
                                                                           ▼ Settled / Refunded
  relayer (we run it; logs every action to HCS) ──────────────▶ Sepolia: ProvenueCustody.release
  Sepolia: ENSv2 provenue.eth subtree · one PermissionedResolver per listed business
-          Bloxchain BasicAccount (Deed Vault) + ProvenueDeedHolder · Uniswap Trading API (governed)
+          Bloxchain BasicAccount (Deed Vault) + ProvenueDeedHolder: owns acquired names
+ holdco ── signed request (HCS queue) ──▶ person reviews (pnpm vault:review) ──▶ vault executes or refuses
  Web (Next.js): landing · audit · market · agents/[name] (live ENS) · books + Verify · decisions · review
 ```
 
@@ -53,7 +84,7 @@ packages/ledger    canonical entries, RFC 6962 Merkle, P&L, reconciliation
 packages/ens       ERC-7930, ENSIP-25/26/28/31, ENSv2 discovery client, vendored deployed ABIs
 packages/hedera    mirror-node client, HCS publish/read (chunk reassembly)
 packages/x402      paying client: policy check before every signature
-packages/vault     Bloxchain Deed Vault + Uniswap Trading API client
+packages/vault     Bloxchain Deed Vault: mint, configure, request, dry run, broadcast, error names (also an unused Uniswap Trading API client, not part of the submission)
 contracts/hedera   ProvenueEarnout.sol + FinalizeKeeper (Foundry, 28 tests incl. fuzz)
 contracts/sepolia  ProvenueCustody.sol, ProvenueDeedHolder.sol (fork tests vs real ENSv2)
 scripts/           setup, ENS, listing, demo, dry runs
@@ -92,8 +123,8 @@ Run it on any live account without keys: `pnpm tsx scripts/audit-dry-run.ts 0.0.
 |---|---|
 | Quick audit (30 days) | **$0.10** (x402 exact, USDC or HBAR at the live rate) |
 | Deep audit (≤ 90 days, wider graph) | **$0.50**: tiered exact price, because neither Hedera facilitator offers `upto` (see NOTES.md) |
-| Marginal cost | ≈ $0.003 inference (rhizo) + $0.005 HBAR price (usevouch), both paid **to other teams' agents** over x402, + HCS fees (~$0.0001/chunk) |
-| Break-even | ≈ 1 quick audit covers ~10 audits' marginal costs; fixed cost is hosting |
+| Marginal cost | ≈ $0.003 inference (rhizo, USDC) + 0.01 HBAR ≈ $0.0004 HBAR/USD quote (`oracle7.lien.eth`), both paid **to other teams' agents** over x402, + HCS fees (~$0.0001/chunk) |
+| Break-even | ≈ 1 quick audit covers ~25 audits' marginal costs; fixed cost is hosting |
 | Live P&L | `/ledger` on the site, rebuilt from HCS; every row reconciled against the mirror node (`MATCHED`) and every 20-row batch Merkle-anchored |
 
 Spend guardrails: per-purchase cap $0.05, daily cap `AUDITOR_SPEND_DAILY_CAP_USD`, velocity cap, all enforced *before* signing.
@@ -137,7 +168,13 @@ BasicAccount minted from the official BasicFactory (catalog `createx-v1.1.0`, re
 - **Rejected on-chain:** holdco requests a name transfer → `NoPermission`. Holdco targets a non-allowlisted contract → `TargetNotWhitelisted(address,bytes4)`.
 - **Delayed release:** the owner time-locks a name transfer → `PENDING` until release time.
 - **ERC-1155 limitation:** BasicAccount rejects ERC-1155, so ENSv2 names are held by `ProvenueDeedHolder`, which obeys only the vault (details in FEEDBACK.md).
-- **Uniswap:** Trading API `/check_approval` → `/quote` → `/swap` with an explicit `x-universal-router-version`. The calldata becomes a governed request; only the allowlisted Universal Router target executes.
+- **In the running product** (`apps/holdco/src/deeds.ts`, every 15 minutes in the cloud):
+  1. Holdco lists the names its DeedHolder owns (configured ones plus those the relayer delivered to it), checked on-chain with `ownerOf`.
+  2. It compares each name's `agent-context` with what it should say while Holdco owns it.
+  3. If it is wrong, Holdco signs a `requestAndApproveExecution` meta-transaction with its `HOLDCO_REQUESTER` key (valid 7 days) and publishes it, decoded, to the HCS decision topic. Only one request is open at a time, because the vault orders meta-transactions by a per-signer nonce.
+  4. A person runs `pnpm vault:review`: it checks that the signed payload is exactly the described change, dry-runs it against the vault, then `approve <seq>` submits it as the broadcaster or `reject <seq>` declines it. The verdict is written to its own HCS topic ([`0.0.11746881`](https://hashscan.io/testnet/topic/0.0.11746881)), which only the reviewer's key can write to.
+  5. Next tick Holdco reads the verdict back. After a rejection it never asks for the same change again. The `/review` page shows the queue live.
+- First live request: Holdco asked to correct `deed-mx9sbatt.eth`'s description, [HCS #10](https://hashscan.io/testnet/topic/0.0.11738159/message/10). Dry run: the vault would execute it. A person approved it: the vault executed it in [`0x1cba…7ef1`](https://sepolia.etherscan.io/tx/0x1cba64fd0f2473945202e039ad37435a18c38922457dc1ce8b4492b435e87ef1), and the verdict is [review HCS #1](https://hashscan.io/testnet/topic/0.0.11746881/message/1).
 
 Full flow on a Sepolia fork: `anvil --fork-url $SEPOLIA_RPC_URL --gas-limit 300000000 --code-size-limit 100000` then `pnpm tsx scripts/vault-fork-demo.ts`.
 
@@ -147,7 +184,7 @@ Requirements: Node ≥ 22, pnpm, Foundry. On Windows, run Foundry from WSL.
 
 ```bash
 pnpm install
-pnpm test                                    # 68 TS tests
+pnpm test                                    # 92 TS tests
 (cd contracts/hedera && forge test)          # escrow (28 tests incl. fuzz, USDC + native HBAR)
 pnpm tsx scripts/health-check.ts             # read-only: endpoints, balances, ENS labels
 pnpm tsx scripts/native-escrow-livetest.ts   # live testnet: deposit -> HSS finalize -> HBAR payouts (spends test HBAR)
@@ -161,7 +198,7 @@ pnpm --filter @provenue/relayer start        # relayer
 pnpm web                                     # site
 ```
 
-**Always on (cloud):** `apps/agents` is one private scheduled Vercel Function (`provenue-agents`, Vercel Schedules, every 15 min) that runs, per tick, the Auditor's evaluator job, one holdco cycle and one relayer tick, the same code as the local loops above. It has no public URL. Every step is idempotent against chain state and the agents' own HCS logs, and holds only the keys those three agents need (no seller, funder, vault or ENS-owner keys). Deploy: `cd apps/agents && node build.mjs && cd .deploy && vercel deploy --prod`; logs: `vercel logs --deployment provenue-agents.vercel.app`.
+**Always on (cloud):** `apps/agents` is one private scheduled Vercel Function (`provenue-agents`, Vercel Schedules, every 15 min) that runs, per tick, the Auditor's evaluator job, one holdco cycle and one relayer tick, the same code as the local loops above. It has no public URL. Every step is idempotent against chain state and the agents' own HCS logs, and holds only the keys those agents need: no seller, funder or ENS-owner keys, and from the Deed Vault only Holdco's sign-only requester key (it can never execute or move a name). Deploy: `cd apps/agents && node build.mjs && cd .deploy && vercel deploy --prod`; logs: `vercel logs --deployment provenue-agents.vercel.app`.
 
 ## Deployed (testnets)
 
@@ -177,13 +214,17 @@ pnpm web                                     # site
 | HCS audit attestations | [`0.0.11738151`](https://hashscan.io/testnet/topic/0.0.11738151) |
 | HCS holdco decisions | [`0.0.11738159`](https://hashscan.io/testnet/topic/0.0.11738159) |
 | HCS relayer actions | [`0.0.11738160`](https://hashscan.io/testnet/topic/0.0.11738160) |
+| HCS vault reviews (reviewer-only) | [`0.0.11746881`](https://hashscan.io/testnet/topic/0.0.11746881) |
 | HCS market (open) | [`0.0.11738155`](https://hashscan.io/testnet/topic/0.0.11738155) |
 
 - **Market:** `weather.provenue.eth` (USDC, LISTED), `translate.provenue.eth` (USDC, STALE after a role change) and `summarize.provenue.eth` (**native HBAR**, 20 ℏ, escrow [`0.0.11742812`](https://hashscan.io/testnet/contract/0.0.11742812), LISTED). Holdco audited all three over x402 and rejected them on HCS (decisions [1](https://hashscan.io/testnet/topic/0.0.11738159/message/1)–[3](https://hashscan.io/testnet/topic/0.0.11738159/message/3)): none has verified external revenue yet.
 - **Native escrow, end to end on testnet** (`scripts/native-escrow-livetest.ts`, escrow [`0.0.11742770`](https://hashscan.io/testnet/contract/0.0.11742770)): deposit → HSS-scheduled `finalize` ran by itself → seller paid 1.2 ℏ (12 × 0.1 ℏ verified), buyer refunded 1.8 ℏ + the full 0.5 ℏ of window revenue, escrow left at 0, keeper paid the 0.16 ℏ scheduled-call fee and `reclaim` returned the rest to the seller. `deposit` needs ~1.53M gas because of the HSS call; the contract reverts below 1.7M left rather than skip the schedule.
 - **First cost paid to another team's agent:** the Auditor paid `oracle7.lien.eth` (`0.0.11716440`) over x402 for an HBAR-USD quote. It is booked as a cost row on the books topic.
 - **x402 payments so far** come only from the builder's own wallets. They are booked as **TEST** and excluded from P&L, which is why the site shows 0 audits sold until outside customers pay.
-- **Known issue:** the copy of the Auditor running on Vercel cannot yet complete the oracle7 purchase (the seller rejects the payment it sends), while the same code succeeds when run locally. Both cost rows so far came from local runs, from the Auditor's own account.
+- **Known issues (checked 2026-12-05):**
+  - The copy of the Auditor running on Vercel cannot yet complete the oracle7 purchase (the seller answers our paid retry with another 402), while the same code succeeds when run locally; the report then values HBAR at the mirror-node rate. The Auditor now logs the seller's refusal reason to pin this down. Every cost row so far came from local runs, from the Auditor's own account.
+  - Narratives are often missing because rhizo's upstream rate-limits individual models (429). The Auditor now tries up to three of rhizo's $0.003 models in turn; a refused call is not charged.
+  - The Vercel AI Gateway refuses calls until the Vercel account has a card on file, so Holdco pays for its own inference over x402 instead (rhizo, $0.003 a call). Decisions logged before that change say `rule-based` in their `model` field; HCS messages cannot be edited.
 
 **Sepolia (ENSv2 + Bloxchain)**
 
@@ -198,6 +239,7 @@ pnpm web                                     # site
 | **Allowed** (holdco `setText`, reviewer broadcasts) | [`0x810f…e96f`](https://sepolia.etherscan.io/tx/0x810f0dd16c09b4880c688f99d17fce394fadb7254187530dfe7934727052e96f) |
 | **Rejected on-chain:** holdco name transfer, `NoPermission` | [`0xc96d…2d68`](https://sepolia.etherscan.io/tx/0xc96d9b787c8fb8a175696693111b6834b2a8a1174a80572822f69ae8e2872d68) |
 | **Rejected on-chain:** non-allowlisted target, `TargetNotWhitelisted` | [`0x1847…9e67`](https://sepolia.etherscan.io/tx/0x1847d2006a84debde0bc63801b83898ffec03360a1827cc3ca6a8f8f8a279e67) |
+| **Allowed, from the running product:** Holdco's request [HCS #10](https://hashscan.io/testnet/topic/0.0.11738159/message/10) → a person approves → the vault executes | [`0x1cba…7ef1`](https://sepolia.etherscan.io/tx/0x1cba64fd0f2473945202e039ad37435a18c38922457dc1ce8b4492b435e87ef1) · verdict [review HCS #1](https://hashscan.io/testnet/topic/0.0.11746881/message/1) · queue: https://provenue.vercel.app/review |
 | **Delayed release** (owner, time-locked) | [`0xf743…a254`](https://sepolia.etherscan.io/tx/0xf7433478e5f74f896410b1c0b6c24c3f78de4a99112041c1a0e78a9c0ec3a254), PENDING |
 
 Machine-readable copies: `deployments/ens-sepolia.json`, `deployments/vault-sepolia.json`, `deployments/custody-sepolia.json`.
@@ -228,4 +270,4 @@ Machine-readable copies: `deployments/ens-sepolia.json`, `deployments/vault-sepo
 
 ## Bloxchain feedback
 
-See [FEEDBACK.md](FEEDBACK.md). Bloxchain Builder Feedback Form: TODO at submission.
+See [FEEDBACK.md](FEEDBACK.md).

@@ -12,6 +12,7 @@ import { parseAbi } from 'viem'
 import { z } from 'zod'
 import { scheduleTreasuryFunding, hederaEvm } from './chain'
 import type { HoldcoConfig } from './config'
+import type { X402Llm } from './llm'
 import { readListings, type Listing } from './market'
 
 const REGISTRY_ABI = parseAbi(['function getTokenId(uint256 anyId) view returns (uint256)'])
@@ -92,6 +93,8 @@ export function makeCapabilities(cfg: HoldcoConfig, hiero: HieroClient) {
     mirror,
     ens,
     evm,
+    /** holdco's paid inference over x402 (set by run.ts); null = AI Gateway or rules only. */
+    x402Llm: null as X402Llm | null,
     policy,
     state,
     spent,

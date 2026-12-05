@@ -61,7 +61,7 @@ export async function cycle(caps: Capabilities, hiero: HieroClient, run: Run, lo
       treasury: { usdcAvailable: Number(await caps.evm.usdcBalance()) / 1e6, hbarAvailable: Number(await caps.evm.hbarBalanceTinybars()) / 1e8 },
       policy: { perDealCapUsd: cfg.policy.perDealCapUsd, approvalThresholdUsd: cfg.policy.approvalThresholdUsd, minScore: cfg.minScore },
     }
-    const { decision: proposed, model: decidedBy } = await decide(cfg.model, inputs)
+    const { decision: proposed, model: decidedBy } = await decide(cfg.model, inputs, caps.x402Llm)
     const { decision, overridden } = guard(proposed, inputs)
     let policyResult = null
     let txIds: string[] = []

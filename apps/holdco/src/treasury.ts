@@ -14,12 +14,12 @@ import { AccountId, type Client, TokenAssociateTransaction, TokenId } from '@hie
 import { hederaLongZero } from '@provenue/ens'
 import { hashscanTopic, type HederaNetwork, publish } from '@provenue/hedera'
 import { canonical, sha256Hex } from '@provenue/ledger'
-import { generateText, Output } from 'ai'
 import { createPublicClient, createWalletClient, defineChain, encodeFunctionData, encodePacked, type Hex, http, parseAbi } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { z } from 'zod/v4'
 import type { HoldcoConfig } from './config'
-import { llmAvailable } from './decide'
+import { proposeWithLlm } from './decide'
+import type { X402Llm } from './llm'
 
 const SAUCER: Record<HederaNetwork, { router: string; factory: string; whbar: string }> = {
   'hedera:testnet': { router: '0.0.1414040', factory: '0.0.1197038', whbar: '0.0.15058' },
@@ -134,23 +134,14 @@ export function guardTreasury(d: TreasuryDecision, i: TreasuryInputs): { decisio
   return { decision: d, overridden: null }
 }
 
-async function proposeTreasury(model: string, i: TreasuryInputs): Promise<{ decision: TreasuryDecision; model: string }> {
-  if (!llmAvailable()) return { decision: ruleBasedTreasury(i), model: 'rule-based (no LLM key configured)' }
-  try {
-    const { output } = await generateText({
-      model,
-      system: SYSTEM,
-      prompt: `Treasury check. Inputs (JSON):\n${JSON.stringify(i, null, 2)}`,
-      output: Output.object({ schema: TreasuryDecisionSchema }),
-    })
-    return { decision: TreasuryDecisionSchema.parse(output), model }
-  } catch (e) {
-    const reason = ((e as Error).message.split('\n')[0] ?? 'error').slice(0, 160)
-    return { decision: ruleBasedTreasury(i), model: `rule-based (LLM ${model} failed: ${reason})` }
-  }
+async function proposeTreasury(model: string, i: TreasuryInputs, x402?: X402Llm | null): Promise<{ decision: TreasuryDecision; model: string }> {
+  // Nothing to decide while the reserve is met: don't pay a model every tick to say "hold".
+  if (i.balances.usdc >= i.needs.usdcReserveTargetUsd) return { decision: ruleBasedTreasury(i), model: 'rule-based (reserve met, no decision needed)' }
+  const r = await proposeWithLlm(model, TreasuryDecisionSchema, SYSTEM, `Treasury check. Inputs (JSON):\n${JSON.stringify(i, null, 2)}`, x402)
+  return r.output ? { decision: r.output, model: r.model } : { decision: ruleBasedTreasury(i), model: r.model }
 }
 
-export function makeTreasury(cfg: HoldcoConfig, hiero: Client, mirrorBase: string) {
+export function makeTreasury(cfg: HoldcoConfig, hiero: Client, mirrorBase: string, x402?: X402Llm | null) {
   const chainId = cfg.network === 'hedera:mainnet' ? 295 : 296
   const chain = defineChain({ id: chainId, name: cfg.network, nativeCurrency: { name: 'HBAR', symbol: 'HBAR', decimals: 18 }, rpcUrls: { default: { http: [cfg.rpcUrl] } } })
   const account = privateKeyToAccount((cfg.privateKey.startsWith('0x') ? cfg.privateKey : `0x${cfg.privateKey}`) as Hex)
@@ -255,9 +246,9 @@ export function makeTreasury(cfg: HoldcoConfig, hiero: Client, mirrorBase: strin
     /** One treasury check: decide, log, act, log. `dryRun` decides and prints but neither logs nor trades. */
     async once(say: (...a: unknown[]) => void = console.log, dryRun = false) {
       const i = await inputs()
-      const { decision: proposed, model } = await proposeTreasury(cfg.model, i)
+      const { decision: proposed, model } = await proposeTreasury(cfg.model, i, x402)
       const { decision, overridden } = guardTreasury(proposed, i)
-      say(`[treasury] HBAR ${i.balances.hbar.toFixed(2)} Â· USDC ${i.balances.usdc.toFixed(4)} Â· pool ${i.prices.poolUsdcPerHbar.toFixed(5)} vs network ${i.prices.networkUsdPerHbar.toFixed(5)} (${i.prices.deviationPct.toFixed(1)}%) -> ${decision.action} ${decision.hbarIn} HBAR by ${model}${overridden ? ` [guard: ${overridden}]` : ''}`)
+      say(`[treasury] HBAR ${i.balances.hbar.toFixed(2)} · USDC ${i.balances.usdc.toFixed(4)} · pool ${i.prices.poolUsdcPerHbar.toFixed(5)} vs network ${i.prices.networkUsdPerHbar.toFixed(5)} (${i.prices.deviationPct.toFixed(1)}%) -> ${decision.action} ${decision.hbarIn} HBAR by ${model}${overridden ? ` [guard: ${overridden}]` : ''}`)
       if (dryRun) return { decision, model, overridden, inputs: i }
       // nothing to say when there's nothing to do: a hold with a met reserve isn't logged every 15 minutes
       if (decision.action === 'hold' && i.balances.usdc >= i.needs.usdcReserveTargetUsd) return { decision, model, overridden, inputs: i }
@@ -276,7 +267,7 @@ export function makeTreasury(cfg: HoldcoConfig, hiero: Client, mirrorBase: strin
       try {
         const x = await swap(decision.hbarIn, i)
         const execHcs = await log({ type: 'provenue.holdco.treasury.execution', v: 1, status: x.status, hbarIn: decision.hbarIn, usdcOut: x.usdcOut, minOut: x.minOut, tx: x.hash, associateTx, decisionHcs })
-        say(`[treasury] swap ${x.status}: ${decision.hbarIn} HBAR -> ${x.usdcOut} USDC (min ${x.minOut}) tx ${x.hash} Â· logged ${execHcs}`)
+        say(`[treasury] swap ${x.status}: ${decision.hbarIn} HBAR -> ${x.usdcOut} USDC (min ${x.minOut}) tx ${x.hash} · logged ${execHcs}`)
         return { decision, model, overridden, inputs: i, decisionHcs, execution: x, execHcs }
       } catch (e) {
         const err = (e as Error).message.split('\n')[0]?.slice(0, 200)

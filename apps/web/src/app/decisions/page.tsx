@@ -40,6 +40,19 @@ interface TreasuryExec {
   decisionHcs: string
 }
 
+/**
+ * Which model decided, in plain words. The exact string stays on HCS (and in the tooltip); entries from
+ * before holdco paid for its own LLM say why the fixed rules decided alone.
+ */
+function modelLabel(m: string): string {
+  const x402 = /^(.+?) via x402 ([^ ]+)/.exec(m)
+  if (x402) return `LLM ${x402[1]}, paid per call over x402 (${x402[2]})`
+  if (m.startsWith('rule-based (reserve met')) return 'fixed rules (nothing to decide: reserve already met)'
+  if (m.startsWith('rule-based')) return 'fixed rules only: no LLM was reachable when this was decided'
+  if (m === 'deterministic') return 'fixed rules (settlement is not a judgment call)'
+  return `LLM ${m}`
+}
+
 export default async function Decisions() {
   const [decisions, relays, treasury, execs] = await Promise.all([
     topicJson<Decision>(settings.decisionsTopic, 'provenue.holdco.decision'),
@@ -55,6 +68,13 @@ export default async function Decisions() {
         Every decision holdco makes is written to HCS{settings.decisionsTopic && (<> (<a href={hashscanTopic(settings.network, settings.decisionsTopic)}>{settings.decisionsTopic} ↗</a>)</>)}
         {' '}before or with its action. Each entry holds a hash of the inputs, the model&apos;s rationale, the deterministic guard&apos;s override and the policy verdict.
       </p>
+      {decisions.length > 0 && decisions.every((d) => d.decision.action === 'reject') && (
+        <p className="note">
+          Every listing so far was rejected, and that is the system working. The demo businesses were paid only by our own test wallets, so the
+          Auditor finds no verified outside revenue, and holdco will not pay for revenue it cannot verify. A reject stands until the Auditor
+          changes its audit method; a listing with real outside customers would be audited, valued and bid on.
+        </p>
+      )}
       {decisions.reverse().map((d) => (
         <div className="card" key={d.hcsSequence} style={{ marginBottom: 12 }}>
           <h3>
@@ -65,7 +85,7 @@ export default async function Decisions() {
           <p className="muted">
             {d.overridden && <>guard: {d.overridden} · </>}
             {d.policyResult && <>policy: {d.policyResult.verdict}: {d.policyResult.explanation} · </>}
-            model {d.model} · inputs <code>{d.inputsHash.slice(0, 14)}…</code> ·{' '}
+            <span title={d.model}>{modelLabel(d.model)}</span> · inputs <code>{d.inputsHash.slice(0, 14)}…</code> ·{' '}
             <a href={hashscanTopic(settings.network, settings.decisionsTopic, d.hcsSequence)}>HCS #{d.hcsSequence} ↗</a>
             {d.auditHcs && <> · <a href={d.auditHcs}>audit ↗</a></>}
           </p>
@@ -89,7 +109,7 @@ export default async function Decisions() {
             <p className="muted">
               pool {t.inputs.prices.poolUsdcPerHbar.toFixed(5)} vs network ${t.inputs.prices.networkUsdPerHbar.toFixed(5)} ({t.inputs.prices.deviationPct.toFixed(1)}% apart) ·{' '}
               {t.overridden && <>guard: {t.overridden} · </>}
-              model {t.model} · <a href={hashscanTopic(settings.network, settings.decisionsTopic, t.hcsSequence)}>HCS #{t.hcsSequence} ↗</a>
+              <span title={t.model}>{modelLabel(t.model)}</span> · <a href={hashscanTopic(settings.network, settings.decisionsTopic, t.hcsSequence)}>HCS #{t.hcsSequence} ↗</a>
             </p>
             {x && (
               <p>
@@ -102,7 +122,12 @@ export default async function Decisions() {
         )
       })}
       {treasury.length === 0 && <p className="muted">No treasury actions yet.</p>}
-      <h2>Relayer actions (Hedera → Sepolia)</h2>
+      <h2 id="relayer">Relayer actions (Hedera → Sepolia)</h2>
+      <p className="muted">
+        When an escrow on Hedera settles, the relayer hands the ENS name to the buyer (or back to the seller) on Sepolia, logging each step to
+        HCS{settings.relayerTopic && (<> (<a href={hashscanTopic(settings.network, settings.relayerTopic)}>{settings.relayerTopic} ↗</a>)</>)}. It acts only
+        after a sale finishes, so the log stays empty until the first earn-out ends.
+      </p>
       <table>
         <tbody>
           {relays.map((r) => (

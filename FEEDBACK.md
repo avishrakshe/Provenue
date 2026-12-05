@@ -4,7 +4,7 @@ Collected while building Provenue (ETHGlobal Agentic Markets, December 2026). Ev
 
 ## Bloxchain (`@bloxchain/sdk` 2.0.2 + `@bloxchain/contracts` 2.0.0, official catalog `createx-v1.1.0`, Sepolia)
 
-**What we built.** Holdco's ENS names and treasury sit in a BasicAccount minted from the official BasicFactory. A custom `HOLDCO_REQUESTER` role holds only `SIGN_META_REQUEST_AND_APPROVE`. A human-run broadcaster executes, and name transfers go through the owner's time lock. Code: [`packages/vault/src/bloxchain.ts`](packages/vault/src/bloxchain.ts), end-to-end flow: [`scripts/vault-fork-demo.ts`](scripts/vault-fork-demo.ts).
+**What we built.** Holdco's ENS names and treasury sit in a BasicAccount minted from the official BasicFactory. A custom `HOLDCO_REQUESTER` role holds only `SIGN_META_REQUEST_AND_APPROVE`. A human-run broadcaster executes, and name transfers go through the owner's time lock. Code: [`packages/vault/src/bloxchain.ts`](packages/vault/src/bloxchain.ts). In the running product ([`apps/holdco/src/deeds.ts`](apps/holdco/src/deeds.ts)) Holdco checks the names the vault owns every 15 minutes, signs a request when a record is wrong and queues it on HCS; a person reviews it with [`apps/holdco/src/review.ts`](apps/holdco/src/review.ts) (`pnpm vault:review`). End-to-end on a fork: [`scripts/vault-fork-demo.ts`](scripts/vault-fork-demo.ts).
 
 ### What worked well
 - **The official catalog.** `resolveOfficialNetwork` → `getOfficialBasicMint` → `basicFactorySendGasLimit` let us mint without copying a single address. The Sepolia gas overlay (`sendWithGasLimit` = 100M for the ~77M-gas mint) saved us from a confusing out-of-gas.
@@ -37,17 +37,7 @@ Collected while building Provenue (ETHGlobal Agentic Markets, December 2026). Ev
    - `signMessage({ raw })` (EIP-191) vs `signMetaTransactionWithWallet` (typed data); the latter is right
 6. **Pinning.** The changelog lists sdk 2.0.2 with contracts 2.0.0 but states no explicit pin. The SDK's `peerDependencies` (`@bloxchain/contracts ^2.0.0`) was the clearest signal. *Request:* a one-line compatibility table.
 7. **`.bloxmeta.json`.** The format is documented, but no SDK writer exists, so we wrote `toBloxmeta()`. *Request:* `exportSignedFile(signed, presentation)` in the SDK.
-
-### Feedback form
-- [ ] Bloxchain Builder Feedback Form submitted with repo URL + link to this file (TODO before submission).
-
-## Uniswap (Trading API + Universal Router, Sepolia)
-
-**What we built.** Holdco asks `/check_approval`, `/quote` and `/swap` for WETH→USDC on chain 11155111 with an explicit `x-universal-router-version` header. The returned calldata becomes a Bloxchain governed request, so the agent never broadcasts. Only the allowlisted Universal Router target executes; a different router reverts `TargetNotWhitelisted`. Code: [`packages/vault/src/uniswap.ts`](packages/vault/src/uniswap.ts).
-
-### Notes
-- **Explicit header.** The required `x-universal-router-version` header is easy to miss; we pin it as a constant.
-- **Our own bugs, caught with the official `swap-integration` skill:** we first wrapped the quote as `{ quote }` in `/swap` (the API wants the quote response spread into the body, with `permitData`/`permitTransaction` stripped), and sent numeric `tokenInChainId`. Both are fixed. A runtime schema hint naming the offending field would save the next builder this.
-- **Smart accounts and approvals.** For a smart-account swapper that cannot sign Permit2 messages, the legacy approval path (approve the Universal Router) plus CLASSIC routing is the right combination. This was only clear from the skill, not the API reference.
-- **No `swapper` override.** The API assumes `swapper` is the account that will submit. For smart accounts (Bloxchain, Safe) the swapper is the account but the broadcaster sends the tx. A documented "smart account swapper" mode with an explicit `recipient` would help.
-- **Liquidity.** Sepolia WETH/USDC quote liquidity is thin; results are recorded in NOTES.md after live runs.
+8. **Queuing signed requests for a person.** An agent that signs while a human approves later needs to store the signed meta-transaction somewhere. `MetaTransaction` is full of `bigint`s, so it does not survive `JSON.stringify`, and we wrote a tagged round-trip (`metaToWire` / `metaFromWire`). *Request:* an SDK serializer, ideally the same one `.bloxmeta.json` uses.
+9. **One open request per signer.** Signed requests carry the signer's nonce (and the next tx id), so a second request signed before the first is approved collides with it. We keep one request open at a time and treat "vault nonce > request nonce" as "used". *Request:* say this in the meta-transaction docs, with the recommended pattern for queues.
+10. **Dry-running an approval.** Before a person approves, we `simulateContract` `requestAndApproveExecution` as the broadcaster, so the reviewer sees "the vault would execute it" or the exact refusal. *Request:* a `simulateApproval(signed)` helper; it is the most useful thing a review UI can show.
+11. **`metaTxDeadlineFor` is great.** It made a 7-day review window reliable without reasoning about stale block timestamps.

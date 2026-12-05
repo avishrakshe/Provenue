@@ -1,4 +1,4 @@
-import { agentIdentity, profile, settings } from '@/lib/data'
+import { agentCardAt, agentCardUrl, agentIdentity, profile, settings } from '@/lib/data'
 import { hashscanAccount } from '@provenue/hedera'
 
 export const revalidate = 60
@@ -8,7 +8,9 @@ export default async function AgentPage({ params }: { params: Promise<{ name: st
   const ensName = decodeURIComponent(name)
   const p = await profile(ensName)
   if (!p) return <p className="note">Could not resolve {ensName} on ENSv2 (Sepolia).</p>
-  const id = await agentIdentity(ensName, p.hederaEvmAddress)
+  const x402 = p.endpoints.x402
+  const [id, card] = await Promise.all([agentIdentity(ensName, p.hederaEvmAddress), x402 ? agentCardAt(x402) : null])
+  const net = settings.network.split(':')[1]
   return (
     <>
       <p className="muted mono">resolved live from ENSv2 on Sepolia via the Universal Resolver</p>
@@ -24,7 +26,11 @@ export default async function AgentPage({ params }: { params: Promise<{ name: st
           <table>
             <tbody>
               {Object.entries(p.endpoints).map(([k, v]) => (
-                <tr key={k}><td className="mono">agent-endpoint[{k}]</td><td><a href={v}>{v}</a></td></tr>
+                <tr key={k}>
+                  <td className="mono">agent-endpoint[{k}]</td>
+                  {/* an x402 endpoint is an API base, not a page: show what it offers instead of linking a bare URL */}
+                  <td>{k === 'x402' && card ? <a href="#agent-card">{v} ↓</a> : <a href={v}>{v}</a>}</td>
+                </tr>
               ))}
               {Object.keys(p.endpoints).length === 0 && <tr><td className="muted">none</td></tr>}
             </tbody>
@@ -88,6 +94,47 @@ export default async function AgentPage({ params }: { params: Promise<{ name: st
           )}
         </div>
       </div>
+      {x402 && (
+        <section id="agent-card" style={{ marginTop: 32 }}>
+          <h2>Agent card</h2>
+          <p className="muted">
+            What this agent sells, read live from its x402 endpoint ({x402}). Other agents read the same card as JSON:{' '}
+            <a href={agentCardUrl(x402)}>raw agent.json (for agents) ↗</a>
+          </p>
+          {card ? (
+            <>
+              {card.description && <p>{card.description}</p>}
+              <table>
+                <thead>
+                  <tr><th>Service</th><th>Call</th><th>Price</th><th>Payment</th></tr>
+                </thead>
+                <tbody>
+                  {card.skills.map((s) => (
+                    <tr key={s.id}>
+                      <td className="mono">{s.id}</td>
+                      <td className="mono small">{s.method} {s.path}</td>
+                      <td>{s.priceUsd > 0 ? `$${s.priceUsd.toFixed(2)}` : 'free'}</td>
+                      <td className="small">{s.payment ?? '-'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <table style={{ marginTop: 16 }}>
+                <tbody>
+                  <tr><td>Paid to (Hedera)</td><td><a href={hashscanAccount(settings.network, card.payTo)}>{card.payTo} ↗</a> {card.network && <span className="muted small">on {card.network}</span>}</td></tr>
+                  <tr><td>Reports signed by</td><td className="mono small">{card.attestationSigner}</td></tr>
+                  {card.methodology && <tr><td>Audit method</td><td className="mono">{card.methodology}</td></tr>}
+                  <tr><td>Books (HCS)</td><td><a href={`https://hashscan.io/${net}/topic/${card.topics.books}`}>{card.topics.books} ↗</a> · <a href="/ledger">read them here →</a></td></tr>
+                  <tr><td>Attestations (HCS)</td><td><a href={`https://hashscan.io/${net}/topic/${card.topics.attestations}`}>{card.topics.attestations} ↗</a> · <a href="/audit">recent audits →</a></td></tr>
+                  {card.directory && <tr><td>Listed in</td><td>{card.directory}</td></tr>}
+                </tbody>
+              </table>
+            </>
+          ) : (
+            <p className="note">The x402 endpoint did not return an agent card just now.</p>
+          )}
+        </section>
+      )}
     </>
   )
 }

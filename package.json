@@ -14,6 +14,7 @@
     "format": "biome format --write .",
     "auditor": "pnpm --filter @provenue/auditor dev",
     "holdco": "pnpm --filter @provenue/holdco dev",
+    "vault:review": "pnpm --filter @provenue/holdco review",
     "web": "pnpm --filter @provenue/web dev"
   },
   "devDependencies": {

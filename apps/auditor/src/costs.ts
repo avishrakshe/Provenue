@@ -91,9 +91,17 @@ export function makeBuyer(d: CostDeps) {
           }
           console.warn('[auditor] price feed answered without a usable price', JSON.stringify(j).slice(0, 300))
         } else {
+          // A 402 after our paid retry means the seller (or its facilitator) refused the payment. The
+          // reason (e.g. invalid_exact_hedera_payload_*) is in the decoded header's `error` or in the body.
           const pr = res.headers.get('payment-required')
-          const detail = pr ? Buffer.from(pr, 'base64').toString('utf8').slice(0, 600) : (await res.text()).slice(0, 300)
-          console.warn(`[auditor] price feed ${res.status}: ${detail}`)
+          let reason = ''
+          if (pr) {
+            try {
+              reason = String((JSON.parse(Buffer.from(pr, 'base64').toString('utf8')) as { error?: unknown }).error ?? '')
+            } catch {}
+          }
+          const body = (await res.text().catch(() => '')).slice(0, 600)
+          console.warn(`[auditor] price feed ${res.status}: reason=${reason || '-'} body=${body || '-'} (payment-response: ${res.headers.get('payment-response') ? 'yes' : 'no'})`)
         }
       } catch (e) {
         console.warn('[auditor] price feed failed, using mirror rate', e)
@@ -101,29 +109,40 @@ export function makeBuyer(d: CostDeps) {
       return { usdMicrosPerHbar: await d.mirrorHbarUsdMicros(), source: 'mirror-node exchange rate' }
     },
 
-    /** One chat completion; returns null on any failure (the report is valid without a narrative). */
+    /**
+     * One chat completion; returns null if every model fails (the report is valid without a narrative).
+     * Tries the configured models in order: the seller settles only a successful call, so a model whose
+     * upstream is rate-limited or timing out costs nothing and the next one is tried.
+     */
     async complete(system: string, user: string): Promise<{ text: string; model: string } | null> {
-      try {
-        const res = await pay(d.cfg.inferenceUrl, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            model: d.cfg.inferenceModel,
-            max_tokens: 300,
-            messages: [
-              { role: 'system', content: system },
-              { role: 'user', content: user },
-            ],
-          }),
-        })
-        if (!res.ok) return null
-        const j = (await res.json()) as { choices?: { message?: { content?: string } }[]; model?: string }
-        const text = j.choices?.[0]?.message?.content?.trim()
-        return text ? { text, model: j.model ?? d.cfg.inferenceModel } : null
-      } catch (e) {
-        console.warn('[auditor] inference failed', e)
-        return null
+      for (const model of d.cfg.inferenceModels.slice(0, 3)) {
+        try {
+          const res = await pay(d.cfg.inferenceUrl, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              model,
+              max_tokens: 300,
+              messages: [
+                { role: 'system', content: system },
+                { role: 'user', content: user },
+              ],
+            }),
+            signal: AbortSignal.timeout(45_000),
+          })
+          if (!res.ok) {
+            console.warn(`[auditor] inference ${model}: ${res.status} ${(await res.text()).slice(0, 200)}`)
+            continue
+          }
+          const j = (await res.json()) as { choices?: { message?: { content?: string } }[]; model?: string }
+          const text = j.choices?.[0]?.message?.content?.trim()
+          if (text) return { text, model: j.model ?? model }
+          console.warn(`[auditor] inference ${model}: empty completion`)
+        } catch (e) {
+          console.warn(`[auditor] inference ${model} failed`, e)
+        }
       }
+      return null
     },
   }
 }

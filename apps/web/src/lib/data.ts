@@ -8,9 +8,9 @@ export const settings = {
   root: process.env.ENS_ROOT_NAME ?? 'provenue.eth',
   network: (process.env.HEDERA_NETWORK ?? 'hedera:testnet') as HederaNetwork,
   sepoliaRpc: process.env.SEPOLIA_RPC_URL ?? 'https://ethereum-sepolia-rpc.publicnode.com',
-  marketTopic: process.env.HCS_MARKET_TOPIC ?? '',
-  decisionsTopic: process.env.HCS_DECISIONS_TOPIC ?? '',
-  relayerTopic: process.env.HCS_RELAYER_TOPIC ?? '',
+  marketTopic: process.env.HCS_MARKET_TOPIC?.trim() ?? '',
+  decisionsTopic: process.env.HCS_DECISIONS_TOPIC?.trim() ?? '',
+  relayerTopic: process.env.HCS_RELAYER_TOPIC?.trim() ?? '',
   /** ProvenueCustody on Sepolia (holds a business's ENS name during a sale). */
   custody: process.env.CUSTODY_ADDRESS ?? '',
 }
@@ -53,33 +53,46 @@ export async function profile(name: string) {
 
 export interface AuditorCard {
   name: string
+  description?: string
   url: string
+  network?: string
   payTo: string
   attestationSigner: string
+  methodology?: string
   topics: { books: string; attestations: string }
-  skills: { id: string; method: string; path: string; priceUsd: number }[]
+  skills: { id: string; method: string; path: string; priceUsd: number; payment?: string }[]
+  directory?: string
+}
+
+/** The machine-readable agent card an x402 endpoint publishes at /.well-known/agent.json. */
+export const agentCardUrl = (endpoint: string) => `${endpoint.replace(/\/$/, '')}/.well-known/agent.json`
+
+export async function agentCardAt(endpoint: string): Promise<AuditorCard | null> {
+  try {
+    const r = await fetch(agentCardUrl(endpoint), { next: { revalidate: 30 } })
+    return r.ok ? ((await r.json()) as AuditorCard) : null
+  } catch {
+    return null
+  }
 }
 
 /** audit.<root> -> agent-endpoint[x402] -> /.well-known/agent.json (topics, prices, payTo). */
 export async function auditorCard(): Promise<{ endpoint: string | null; card: AuditorCard | null; error?: string }> {
   const endpoint = await ens().text(names.auditor, agentEndpointKey('x402')).catch(() => null)
   if (!endpoint) return { endpoint: null, card: null, error: `${names.auditor} has no agent-endpoint[x402] record` }
-  try {
-    const r = await fetch(`${endpoint.replace(/\/$/, '')}/.well-known/agent.json`, { next: { revalidate: 30 } })
-    return { endpoint, card: (await r.json()) as AuditorCard }
-  } catch (e) {
-    return { endpoint, card: null, error: `auditor unreachable: ${(e as Error).message}` }
-  }
+  const card = await agentCardAt(endpoint)
+  return card ? { endpoint, card } : { endpoint, card: null, error: 'auditor unreachable' }
 }
 
-export async function topicJson<T>(topic: string, type: string): Promise<(T & { hcsSequence: number; consensusTimestamp: string })[]> {
+/** Messages of one type from an HCS topic. `payer` is the Hedera account that paid for (wrote) each one. */
+export async function topicJson<T>(topic: string, type: string): Promise<(T & { hcsSequence: number; consensusTimestamp: string; payer: string })[]> {
   if (!topic) return []
   const msgs = await mirror().topicMessages(topic).catch(() => [])
-  const out: (T & { hcsSequence: number; consensusTimestamp: string })[] = []
+  const out: (T & { hcsSequence: number; consensusTimestamp: string; payer: string })[] = []
   for (const m of msgs) {
     try {
       const j = JSON.parse(m.text)
-      if (j.type === type) out.push({ ...j, hcsSequence: m.sequence, consensusTimestamp: m.consensusTimestamp })
+      if (j.type === type) out.push({ ...j, hcsSequence: m.sequence, consensusTimestamp: m.consensusTimestamp, payer: m.payer })
     } catch {}
   }
   return out

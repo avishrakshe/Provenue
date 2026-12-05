@@ -38,6 +38,7 @@ import {
   guardConfigBatchExecutionParams,
   type MetaTransaction,
   MetaTransactionSigner,
+  metaTxDeadlineFor,
   RoleConfigActionType,
   RUNTIME_RBAC_FUNCTION_SELECTORS as RB,
   RUNTIME_RBAC_OPERATION_TYPES as RB_OPS,
@@ -53,6 +54,7 @@ import {
   type Address,
   type Chain,
   decodeErrorResult,
+  encodeAbiParameters,
   type Hex,
   keccak256,
   type PublicClient,
@@ -268,15 +270,20 @@ async function assertInner(pc: PublicClient, hash: Hex, vault: Address) {
   return { receipt, outcomes }
 }
 
-/** Holdco side: sign a governed request. The agent's key can do nothing else. */
+/**
+ * Holdco side: sign a governed request. The agent's key can do nothing else. `ttlSeconds` is how long a
+ * reviewer has to approve it (the vault refuses it after that: MetaTxExpired).
+ */
 export async function requestCall(
   ctx: Ctx,
   requesterWallet: WalletClient,
   call: { target: Address; selector: Hex; params: Hex; gasLimit?: bigint },
+  ttlSeconds = 3600n,
 ): Promise<MetaTransaction> {
   const me = requesterWallet.account!.address
   const gc = new GuardController(ctx.publicClient, requesterWallet, ctx.vault, ctx.chain)
-  const p = await gc.createMetaTxParams(ctx.vault, GC.REQUEST_AND_APPROVE_EXECUTION_SELECTOR, TxAction.SIGN_META_REQUEST_AND_APPROVE, 3600n as never, 0n, me)
+  const deadline = await metaTxDeadlineFor(ctx.publicClient as never, ttlSeconds)
+  const p = await gc.createMetaTxParams(ctx.vault, GC.REQUEST_AND_APPROVE_EXECUTION_SELECTOR, TxAction.SIGN_META_REQUEST_AND_APPROVE, deadline as never, 0n, me)
   const unsigned = await gc.generateUnsignedMetaTransactionForNew(
     me,
     call.target,
@@ -288,6 +295,50 @@ export async function requestCall(
     p,
   )
   return new MetaTransactionSigner(ctx.publicClient, requesterWallet, ctx.vault, ctx.chain).signMetaTransactionWithWallet(unsigned)
+}
+
+/**
+ * The vault's meta-tx nonce for a signer. A signed request carries the nonce it was signed at; once the
+ * vault's nonce has moved past it, that request was used (executed or failed) and can never run again.
+ */
+export async function signerNonce(ctx: Ctx, reader: WalletClient, signer: Address): Promise<bigint> {
+  return new GuardController(ctx.publicClient, reader, ctx.vault, ctx.chain).getSignerNonce(signer)
+}
+
+/**
+ * A signed request as plain JSON (bigints tagged), so it can wait in a review queue such as an HCS topic.
+ * Publishing it is safe: only the vault's broadcaster role can submit it, and only before its deadline.
+ */
+export function metaToWire(signed: MetaTransaction): unknown {
+  return JSON.parse(JSON.stringify(signed, (_k, v) => (typeof v === 'bigint' ? { $bigint: v.toString() } : v)))
+}
+export function metaFromWire(wire: unknown): MetaTransaction {
+  return JSON.parse(JSON.stringify(wire), (_k, v) => (v && typeof v === 'object' && typeof v.$bigint === 'string' ? BigInt(v.$bigint) : v)) as MetaTransaction
+}
+
+/** Calldata for a resolver setText on an ENSv2 name (the resolver takes the DNS-encoded name). */
+export function encodeSetText(dnsName: Hex, key: string, value: string): Hex {
+  return encodeAbiParameters([{ type: 'bytes' }, { type: 'string' }, { type: 'string' }], [dnsName, key, value])
+}
+
+/**
+ * Dry run of the broadcaster submitting a signed request (eth_call, nothing is sent). Null when the vault
+ * would execute it, otherwise the vault's error (NoPermission, TargetNotWhitelisted, MetaTxExpired, ...).
+ */
+export async function simulateApproval(ctx: Ctx, broadcaster: Address, signed: MetaTransaction): Promise<string | null> {
+  try {
+    await ctx.publicClient.simulateContract({
+      address: ctx.vault,
+      abi: GuardControllerAbi as unknown as Abi,
+      functionName: 'requestAndApproveExecution',
+      args: [signed],
+      account: broadcaster,
+      gas: 10_000_000n,
+    } as never)
+    return null
+  } catch (e) {
+    return bloxErrorName(e)
+  }
 }
 
 /** Reviewer (broadcaster) side: a human approves, the reviewer broadcasts. */

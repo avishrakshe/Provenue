@@ -4,6 +4,7 @@
  */
 import { generateText, Output } from 'ai'
 import { z } from 'zod/v4'
+import type { X402Llm } from './llm'
 
 export const DecisionSchema = z.object({
   action: z.enum(['deposit', 'bid', 'reject', 'wait']),
@@ -93,20 +94,43 @@ export function ruleBasedDecision(i: DecisionInputs): Decision {
  * rule-based proposal is used instead, so an audit already paid for is never wasted. `model` says which
  * one actually decided, and why, for the HCS log.
  */
-export async function decide(model: string, inputs: DecisionInputs): Promise<{ decision: Decision; model: string }> {
-  if (!llmAvailable()) return { decision: ruleBasedDecision(inputs), model: 'rule-based (no LLM key configured)' }
-  try {
-    const { output } = await generateText({
-      model,
-      system: SYSTEM,
-      prompt: `Decide on this listing. Inputs (JSON):\n${JSON.stringify(inputs, null, 2)}`,
-      output: Output.object({ schema: DecisionSchema }),
-    })
-    return { decision: DecisionSchema.parse(output), model }
-  } catch (e) {
-    const reason = ((e as Error).message.split('\n')[0] ?? 'error').slice(0, 160)
-    return { decision: ruleBasedDecision(inputs), model: `rule-based (LLM ${model} failed: ${reason})` }
+export async function decide(model: string, inputs: DecisionInputs, x402?: X402Llm | null): Promise<{ decision: Decision; model: string }> {
+  const prompt = `Decide on this listing. Inputs (JSON):\n${JSON.stringify(inputs, null, 2)}`
+  const r = await proposeWithLlm(model, DecisionSchema, SYSTEM, prompt, x402)
+  return r.output ? { decision: r.output, model: r.model } : { decision: ruleBasedDecision(inputs), model: r.model }
+}
+
+/**
+ * The LLM chain shared by acquisitions and the treasury: the AI Gateway (if configured), then a completion
+ * bought over x402 from another agent (if given). `output` is null when neither answered; `model` then
+ * says why, prefixed "rule-based", for the HCS log.
+ */
+export async function proposeWithLlm<T>(
+  model: string,
+  schema: z.ZodType<T>,
+  system: string,
+  prompt: string,
+  x402?: X402Llm | null,
+): Promise<{ output: T | null; model: string }> {
+  const why: string[] = []
+  if (llmAvailable()) {
+    try {
+      const { output } = await generateText({ model, system, prompt, output: Output.object({ schema }) })
+      return { output: schema.parse(output), model }
+    } catch (e) {
+      why.push(`LLM ${model} failed: ${((e as Error).message.split('\n')[0] ?? 'error').slice(0, 160)}`)
+    }
+  } else {
+    why.push('no LLM key configured')
   }
+  if (x402) {
+    try {
+      return await x402.complete(schema, system, prompt)
+    } catch (e) {
+      why.push(((e as Error).message.split('\n')[0] ?? 'error').slice(0, 200))
+    }
+  }
+  return { output: null, model: `rule-based (${why.join('; ')})` }
 }
 
 /** Deterministic guard: the model proposes, rules dispose. */
