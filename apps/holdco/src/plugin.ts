@@ -145,15 +145,23 @@ export function makeCapabilities(cfg: HoldcoConfig, hiero: HieroClient) {
       }
       const decision = evaluate(action, policy, state())
       if (decision.verdict === 'deny') return { status: 'denied' as const, decision, txIds: [] as string[] }
-      const units = BigInt(Math.round(amountUsd * 1e6))
+      // the escrow pulls exactly its ask, in its own unit (tinybars for native HBAR, token units for USDC)
+      const native = l.asset === 'HBAR'
+      const units = l.askUnits ? BigInt(l.askUnits) : BigInt(Math.round(amountUsd * 1e6))
       if (decision.verdict === 'needs_approval') {
-        const balance = await evm.usdcBalance()
-        const s = await scheduleTreasuryFunding(hiero, cfg, units > balance ? units - balance : units, `holdco deposit ${l.listingId} ${amountUsd} USDC`)
+        const balance = native ? await evm.hbarBalanceTinybars() : await evm.usdcBalance()
+        const s = await scheduleTreasuryFunding(
+          hiero,
+          cfg,
+          units > balance ? units - balance + (native ? 200_000_000n : 0n) : units,
+          `holdco deposit ${l.listingId} ${amountUsd} USD`,
+          native,
+        )
         return { status: 'pending_approval' as const, decision, schedule: s, txIds: [s.createTxId] }
       }
-      const tx = await evm.deposit(l.escrowEvm, units, observedTokenId)
+      const tx = await evm.deposit(l.escrowEvm, units, observedTokenId, native)
       spent.push(action)
-      return { status: 'deposited' as const, decision, txIds: [tx.approveTx, tx.depositTx] }
+      return { status: 'deposited' as const, decision, txIds: [tx.approveTx, tx.depositTx].filter((x): x is `0x${string}` => !!x) }
     },
 
     async acceptOrReject(l: Listing) {

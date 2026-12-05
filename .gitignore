@@ -29,3 +29,5 @@ contracts/**/broadcast/**/dry-run/
 .env.local
 apps/auditor/api/
 apps/auditor/public/
+.env*
+!.env.example

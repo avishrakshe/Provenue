@@ -30,7 +30,11 @@ contract ProvenueEarnout {
     int64 internal constant HEDERA_SUCCESS = 22;
     uint256 internal constant FINALIZE_GAS = 400_000;
 
+    /// address(0) = native HBAR escrow (amounts in tinybars on Hedera); otherwise an HTS token (ERC-20 facade).
     IERC20Min public immutable token;
+    bool public immutable native;
+    /// HBAR held for the HSS-scheduled finalize call; never counted as revenue.
+    uint256 public gasReserve;
     address public immutable seller;
     address public immutable evaluator;
     uint256 public immutable askPrice;
@@ -71,6 +75,7 @@ contract ProvenueEarnout {
     error StaleListing(uint256 expected, uint256 observed);
     error TransferFailed();
     error AssociationFailed(int64 code);
+    error WrongDeposit(uint256 sent, uint256 expected);
 
     constructor(
         address token_,
@@ -84,6 +89,8 @@ contract ProvenueEarnout {
         uint256 ensTokenId_
     ) payable {
         token = IERC20Min(token_);
+        native = token_ == address(0);
+        gasReserve = msg.value;
         seller = seller_;
         evaluator = evaluator_;
         askPrice = askPrice_;
@@ -92,7 +99,7 @@ contract ProvenueEarnout {
         attestGrace = attestGrace_;
         ensName = ensName_;
         ensTokenIdAtListing = ensTokenId_;
-        if (block.chainid == 295 || block.chainid == 296 || block.chainid == 297) {
+        if (!native && (block.chainid == 295 || block.chainid == 296 || block.chainid == 297)) {
             (bool ok, bytes memory res) =
                 HTS.call(abi.encodeWithSignature("associateToken(address,address)", address(this), token_));
             int64 code = ok && res.length >= 32 ? abi.decode(res, (int64)) : int64(21);
@@ -101,14 +108,17 @@ contract ProvenueEarnout {
         emit Listed(seller_, ensName_, ensTokenId_, askPrice_, windowSeconds_, multipleBps_);
     }
 
-    /// HBAR to pay for the scheduled finalize call.
-    receive() external payable {}
+    /// HBAR for the scheduled finalize call (top-ups before the window opens). In native mode, customer
+    /// payments arrive as plain CryptoTransfers (no code runs) and are measured from the balance.
+    receive() external payable {
+        if (status == Status.LISTED) gasReserve += msg.value;
+    }
 
     // ---------------------------------------------------------------- listing phase
 
     /// The buyer pays the ask price into escrow. `observedEnsTokenId` is the ENSv2 token id the buyer
     /// just read on Sepolia; if roles changed since listing, the token id changed and this reverts.
-    function deposit(uint256 observedEnsTokenId) external {
+    function deposit(uint256 observedEnsTokenId) external payable {
         if (status != Status.LISTED) revert WrongStatus(status);
         if (observedEnsTokenId != ensTokenIdAtListing) revert StaleListing(ensTokenIdAtListing, observedEnsTokenId);
         buyer = msg.sender;
@@ -116,7 +126,12 @@ contract ProvenueEarnout {
         windowStart = uint64(block.timestamp);
         windowEnd = uint64(block.timestamp) + windowSeconds;
         status = Status.ACTIVE;
-        if (!token.transferFrom(msg.sender, address(this), askPrice)) revert TransferFailed();
+        if (native) {
+            if (msg.value != askPrice) revert WrongDeposit(msg.value, askPrice);
+        } else {
+            if (msg.value != 0) revert WrongDeposit(msg.value, 0);
+            if (!token.transferFrom(msg.sender, address(this), askPrice)) revert TransferFailed();
+        }
         emit Deposited(msg.sender, askPrice, windowStart, windowEnd);
         _scheduleFinalize(uint256(windowEnd) + attestGrace + 1);
     }
@@ -140,8 +155,13 @@ contract ProvenueEarnout {
 
     /// Customer revenue received during the window (everything above the buyer's deposit).
     function windowRevenue() public view returns (uint256) {
-        uint256 bal = token.balanceOf(address(this));
         if (status != Status.ACTIVE) return 0;
+        if (native) {
+            uint256 nbal = address(this).balance;
+            uint256 held = deposited + gasReserve;
+            return nbal > held ? nbal - held : 0;
+        }
+        uint256 bal = token.balanceOf(address(this));
         return bal > deposited ? bal - deposited : 0;
     }
 
@@ -194,6 +214,11 @@ contract ProvenueEarnout {
 
     function _pay(address to, uint256 amount) internal {
         if (amount == 0) return;
+        if (native) {
+            (bool ok,) = payable(to).call{value: amount}("");
+            if (!ok) revert TransferFailed();
+            return;
+        }
         if (!token.transfer(to, amount)) revert TransferFailed();
     }
 

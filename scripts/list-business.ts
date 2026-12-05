@@ -46,6 +46,8 @@ const windowSeconds = Math.round(Number(arg('window-days', '7')) * 86400)
 const multipleBps = Math.round(Number(arg('multiple', '12')) * 10000)
 const graceSeconds = Number(arg('grace-seconds', '3600'))
 const noCustody = process.argv.includes('--no-custody')
+// --asset HBAR: native-HBAR escrow (ask given in HBAR); default USDC (ask given in USD)
+const assetArg = (arg('asset', 'USDC') ?? 'USDC').toUpperCase()
 const network = (process.env.HOLDCO_NETWORK ?? 'hedera:testnet') as 'hedera:testnet' | 'hedera:mainnet'
 const chainId = network === 'hedera:mainnet' ? 295 : 296
 const rpc = network === 'hedera:mainnet' ? 'https://mainnet.hashio.io/api' : 'https://testnet.hashio.io/api'
@@ -71,10 +73,15 @@ const seller = privateKeyToAccount(sellerKey)
 const hpub = createPublicClient({ chain: hedera, transport: http(rpc) })
 const hwallet = createWalletClient({ chain: hedera, account: seller, transport: http(rpc) })
 const art = JSON.parse(readFileSync(new URL('../contracts/hedera/out/ProvenueEarnout.sol/ProvenueEarnout.json', import.meta.url), 'utf8'))
+const native = assetArg === 'HBAR'
+const askUnits = native ? BigInt(Math.round(ask * 1e8)) : BigInt(Math.round(ask * 1e6)) // tinybars | USDC micros
+const rate = await new MirrorClient(network).exchangeRate()
+const hbarUsd = rate.cent_equivalent / rate.hbar_equivalent / 100
+const askUsd = native ? Math.round(ask * hbarUsd * 100) / 100 : ask
 const deployTx = await hwallet.deployContract({
   abi: art.abi,
   bytecode: art.bytecode.object,
-  args: [hederaLongZero(usdcId), seller.address, card.attestationSigner, BigInt(Math.round(ask * 1e6)), BigInt(windowSeconds), multipleBps, BigInt(graceSeconds), ensName, tokenId],
+  args: [native ? '0x0000000000000000000000000000000000000000' : hederaLongZero(usdcId), seller.address, card.attestationSigner, askUnits, BigInt(windowSeconds), multipleBps, BigInt(graceSeconds), ensName, tokenId],
   value: parseEther('5'), // HBAR for the HSS-scheduled finalize call
   gas: 3_000_000n,
 })
@@ -106,7 +113,7 @@ if (!noCustody) {
         sellerAgent: sSeller.address,
         hederaCoinType: evmCoinType(chainId),
         escrowAddress: escrowEvm,
-        paymentPreference: encodePaymentPreference([{ chainType: 0, chainId: BigInt(chainId), address: hederaLongZero(usdcId) }]),
+        paymentPreference: encodePaymentPreference([native ? { chainType: 0, chainId: BigInt(chainId), address: null } : { chainType: 0, chainId: BigInt(chainId), address: hederaLongZero(usdcId) }]),
         textKeys: ['agent-context'],
         textValues: [`${ensName} is for sale on Provenue. During the earn-out, payments to this name go to escrow ${escrow} on Hedera.`],
         delegatedKeys: ['agent-context', 'agent-endpoint[x402]', 'agent-endpoint[mcp]', 'description'],
@@ -129,7 +136,9 @@ const listing = {
   escrowEvm,
   registry,
   sellerAccount: need('SELLER_ACCOUNT_ID'),
-  askUsd: ask,
+  askUsd,
+  asset: native ? 'HBAR' : usdcId,
+  askUnits: askUnits.toString(),
   windowSeconds,
   multipleBps,
   ensTokenIdAtListing: tokenId.toString(),

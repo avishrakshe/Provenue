@@ -15,6 +15,11 @@ export interface Listing {
   readonly escrowEvm: `0x${string}`
   readonly sellerAccount: string
   readonly askUsd: number
+  /** 'HBAR' for a native escrow, else the HTS token id (USDC). Older listings omit it (= USDC). */
+  readonly asset?: string
+  /** Ask in the escrow's smallest unit (tinybars or token units). */
+  readonly askUnits?: string
+  readonly registry?: `0x${string}`
   readonly windowSeconds: number
   readonly multipleBps: number
   readonly ensTokenIdAtListing: string

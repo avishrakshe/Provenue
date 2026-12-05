@@ -5,6 +5,7 @@
 import {
   AccountId,
   Client,
+  Hbar,
   PrivateKey,
   ScheduleCreateTransaction,
   TokenId,
@@ -17,7 +18,7 @@ import { privateKeyToAccount } from 'viem/accounts'
 import type { HoldcoConfig } from './config'
 
 export const ESCROW_ABI = parseAbi([
-  'function deposit(uint256 observedEnsTokenId)',
+  'function deposit(uint256 observedEnsTokenId) payable',
   'function finalize()',
   'function status() view returns (uint8)',
   'function askPrice() view returns (uint256)',
@@ -75,11 +76,30 @@ export function hederaEvm(cfg: HoldcoConfig) {
     async usdcBalance() {
       return (await pub.readContract({ address: usdc, abi: ERC20, functionName: 'balanceOf', args: [account.address] })) as bigint
     },
-    /** HTS allowance via the token's ERC-20 facade, then deposit. Returns both EVM tx hashes. */
-    async deposit(escrow: `0x${string}`, amount: bigint, observedEnsTokenId: bigint) {
+    /**
+     * USDC escrow: HTS allowance via the token's ERC-20 facade, then deposit.
+     * Native-HBAR escrow: deposit with value (tinybars x 1e10 = weibars on the JSON-RPC relay).
+     */
+    async deposit(escrow: `0x${string}`, amount: bigint, observedEnsTokenId: bigint, native = false) {
+      if (native) {
+        const hash = await wallet.writeContract({
+          address: escrow,
+          abi: ESCROW_ABI,
+          functionName: 'deposit',
+          args: [observedEnsTokenId],
+          value: amount * 10_000_000_000n,
+          gas: 800_000n,
+        })
+        const r = await pub.waitForTransactionReceipt({ hash })
+        if (r.status !== 'success') throw new Error(`deposit reverted (${hash})`)
+        return { approveTx: null as `0x${string}` | null, depositTx: hash }
+      }
       const approveTx = await send(usdc, ERC20, 'approve', [escrow, amount])
       const depositTx = await send(escrow, ESCROW_ABI, 'deposit', [observedEnsTokenId])
       return { approveTx, depositTx }
+    },
+    async hbarBalanceTinybars() {
+      return (await pub.getBalance({ address: account.address })) / 10_000_000_000n
     },
     finalize(escrow: `0x${string}`) {
       return send(escrow, ESCROW_ABI, 'finalize', [])
@@ -92,11 +112,15 @@ export function hederaEvm(cfg: HoldcoConfig) {
  * to holdco. It executes only once the human signs the schedule (ScheduleSign, from the dashboard or
  * a wallet). Holdco cannot deposit more than its own balance, so the deal waits for that signature.
  */
-export async function scheduleTreasuryFunding(client: Client, cfg: HoldcoConfig, amountUnits: bigint, memo: string) {
+export async function scheduleTreasuryFunding(client: Client, cfg: HoldcoConfig, amountUnits: bigint, memo: string, native = false) {
   if (!cfg.treasuryAccountId) throw new Error('HOLDCO_TREASURY_ACCOUNT_ID not set')
-  const inner = new TransferTransaction()
-    .addTokenTransfer(TokenId.fromString(cfg.usdc), AccountId.fromString(cfg.treasuryAccountId), -Number(amountUnits))
-    .addTokenTransfer(TokenId.fromString(cfg.usdc), AccountId.fromString(cfg.accountId), Number(amountUnits))
+  const inner = native
+    ? new TransferTransaction()
+        .addHbarTransfer(AccountId.fromString(cfg.treasuryAccountId), Hbar.fromTinybars(-Number(amountUnits)))
+        .addHbarTransfer(AccountId.fromString(cfg.accountId), Hbar.fromTinybars(Number(amountUnits)))
+    : new TransferTransaction()
+        .addTokenTransfer(TokenId.fromString(cfg.usdc), AccountId.fromString(cfg.treasuryAccountId), -Number(amountUnits))
+        .addTokenTransfer(TokenId.fromString(cfg.usdc), AccountId.fromString(cfg.accountId), Number(amountUnits))
   const tx = await new ScheduleCreateTransaction()
     .setScheduledTransaction(inner)
     .setScheduleMemo(memo.slice(0, 100))

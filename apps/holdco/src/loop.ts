@@ -3,7 +3,7 @@
  * act -> HCS decision log. Runs through the Agent Kit API so every action is a `provenue` plugin tool.
  */
 import type { Client as HieroClient } from '@hiero-ledger/sdk'
-import { decide, guard, type DecisionInputs, valuation } from './decide'
+import { decide, guard, type DecisionInputs, llmAvailable, valuation } from './decide'
 import { logDecision } from './decisions'
 import type { Capabilities } from './plugin'
 
@@ -70,7 +70,7 @@ export async function cycle(caps: Capabilities, hiero: HieroClient, run: Run, lo
       overridden,
       policyResult,
       txIds,
-      model: cfg.model,
+      model: llmAvailable() ? cfg.model : 'rule-based (no LLM key configured)',
       auditHcs: auditRes.hcs,
     })
     log(`[holdco] ${l.ensName}: ${decision.action} ${decision.amountUsd} (${decision.confidence}) -> HCS ${logged.hashscan}`)

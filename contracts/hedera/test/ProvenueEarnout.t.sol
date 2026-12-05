@@ -196,3 +196,90 @@ contract ProvenueEarnoutTest is Test {
         assertLe(e.price(), ASK);
     }
 }
+
+/// Native-HBAR mode: token = address(0). Customer revenue arrives as plain value transfers.
+contract ProvenueEarnoutNativeTest is Test {
+    ProvenueEarnout e;
+    address seller = address(0x5E11);
+    address buyer = address(0xB0B);
+    address evaluator = address(0xE7A1);
+    uint256 constant ASK = 50 ether; // stands in for 50 HBAR (tinybars on Hedera)
+    uint64 constant WINDOW = 1 hours;
+    uint64 constant GRACE = 10 minutes;
+    uint256 constant TOKEN_ID = 7;
+    uint256 constant RESERVE = 5 ether;
+
+    function setUp() public {
+        e = new ProvenueEarnout{value: RESERVE}(address(0), seller, evaluator, ASK, WINDOW, 120_000, GRACE, "weather.provenue.eth", TOKEN_ID);
+        vm.deal(buyer, 100 ether);
+    }
+
+    function _customersPay(uint256 amt) internal {
+        // a plain CryptoTransfer credits the contract without running code: emulate with vm.deal
+        vm.deal(address(e), address(e).balance + amt);
+    }
+
+    function test_nativeDepositMustEqualAsk() public {
+        vm.prank(buyer);
+        vm.expectRevert(abi.encodeWithSelector(ProvenueEarnout.WrongDeposit.selector, 1 ether, ASK));
+        e.deposit{value: 1 ether}(TOKEN_ID);
+        vm.prank(buyer);
+        e.deposit{value: ASK}(TOKEN_ID);
+        assertEq(uint8(e.status()), uint8(ProvenueEarnout.Status.ACTIVE));
+    }
+
+    function test_nativeRevenueExcludesDepositAndGasReserve() public {
+        vm.prank(buyer);
+        e.deposit{value: ASK}(TOKEN_ID);
+        assertEq(e.windowRevenue(), 0);
+        _customersPay(3 ether);
+        assertEq(e.windowRevenue(), 3 ether);
+    }
+
+    function test_nativeSettlesAtMultipleAndPaysOutHbar() public {
+        vm.prank(buyer);
+        e.deposit{value: ASK}(TOKEN_ID);
+        _customersPay(3 ether);
+        vm.warp(block.timestamp + WINDOW);
+        vm.prank(evaluator);
+        e.attest(2 ether, keccak256("r"), ""); // only 2 of the 3 verified
+        uint256 b0 = buyer.balance;
+        e.finalize();
+        // price = min(50, 12 x 2) = 24; refund 26 + window revenue 3 to the buyer; seller gets 24
+        assertEq(e.price(), 24 ether);
+        assertEq(seller.balance, 24 ether);
+        assertEq(buyer.balance, b0 + 26 ether + 3 ether);
+        assertEq(address(e).balance, RESERVE); // only the gas reserve is left
+    }
+
+    function test_nativeRefundWithoutAttestation() public {
+        vm.prank(buyer);
+        e.deposit{value: ASK}(TOKEN_ID);
+        _customersPay(1 ether);
+        vm.warp(block.timestamp + WINDOW + GRACE);
+        uint256 b0 = buyer.balance;
+        e.finalize();
+        assertEq(buyer.balance, b0 + ASK);
+        assertEq(seller.balance, 1 ether);
+    }
+
+    function test_nativeReserveTopUpBeforeWindowOnly() public {
+        (bool ok,) = address(e).call{value: 1 ether}("");
+        assertTrue(ok);
+        assertEq(e.gasReserve(), RESERVE + 1 ether);
+    }
+
+    function testFuzz_nativeConservation(uint96 verified, uint64 revenue) public {
+        vm.prank(buyer);
+        e.deposit{value: ASK}(TOKEN_ID);
+        _customersPay(revenue);
+        vm.warp(block.timestamp + WINDOW);
+        vm.prank(evaluator);
+        e.attest(verified, bytes32(0), "");
+        uint256 b0 = buyer.balance;
+        e.finalize();
+        assertEq(seller.balance + (buyer.balance - b0), ASK + uint256(revenue));
+        assertEq(address(e).balance, RESERVE);
+        assertLe(e.price(), ASK);
+    }
+}

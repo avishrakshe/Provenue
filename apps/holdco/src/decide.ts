@@ -48,7 +48,45 @@ You only buy revenue that an independent auditor verified as real. You are disci
   "wait" when evidence is thin; "reject" when the revenue is not real.
 Use only the numbers provided. Explain your reasoning in 2-5 sentences a human reviewer can check.`
 
+/** True when an LLM can be called through the AI Gateway (API key or Vercel OIDC token). */
+export function llmAvailable(): boolean {
+  return !!(process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN)
+}
+
+/**
+ * Rule-based proposal used only when no LLM is configured. Same inputs, same guard afterwards; the
+ * decision log records model "rule-based" so it is never mistaken for an LLM decision.
+ */
+export function ruleBasedDecision(i: DecisionInputs): Decision {
+  const { audit, listing, valuation: v, policy } = i
+  if (audit.verdict === 'FAKE' || audit.verdict === 'NO_REVENUE' || audit.score < policy.minScore) {
+    return {
+      action: 'reject',
+      amountUsd: 0,
+      confidence: 0.9,
+      rationale: `Audit verdict ${audit.verdict} with score ${audit.score} (minimum ${policy.minScore}); verified revenue $${audit.verifiedUsd.toFixed(4)} of $${audit.totalUsd.toFixed(4)} (${audit.verifiedSharePct}%). Not buying revenue that is not verified.`,
+    }
+  }
+  if (listing.stale) return { action: 'reject', amountUsd: 0, confidence: 0.95, rationale: 'Listing is STALE: the name changed roles after listing.' }
+  const fair = Math.min(v.fairPriceUsd, policy.perDealCapUsd)
+  if (listing.askUsd <= fair) {
+    return {
+      action: 'deposit',
+      amountUsd: listing.askUsd,
+      confidence: 0.75,
+      rationale: `Verified revenue $${audit.verifiedUsd.toFixed(2)} (${audit.verifiedSharePct}% of total) x ${listing.multiple} = fair price $${v.fairPriceUsd.toFixed(2)} >= ask $${listing.askUsd}. Depositing; the earn-out settles against attested revenue anyway.`,
+    }
+  }
+  return {
+    action: 'bid',
+    amountUsd: fair,
+    confidence: 0.6,
+    rationale: `Ask $${listing.askUsd} exceeds fair price $${v.fairPriceUsd.toFixed(2)} from verified revenue; bidding $${fair.toFixed(2)}.`,
+  }
+}
+
 export async function decide(model: string, inputs: DecisionInputs): Promise<Decision> {
+  if (!llmAvailable()) return ruleBasedDecision(inputs)
   const { output } = await generateText({
     model,
     system: SYSTEM,
