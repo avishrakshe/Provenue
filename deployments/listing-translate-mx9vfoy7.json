@@ -1,0 +1,16 @@
+{
+  "type": "provenue.market.listing",
+  "v": 1,
+  "listingId": "translate-mx9vfoy7",
+  "ensName": "translate.provenue.eth",
+  "escrow": "0.0.11739142",
+  "escrowEvm": "0xcb683295b58daf795bae41d446c08cc262b69367",
+  "registry": "0xeBb8F8016977D76afbF077d3dBD2521b2E20A3be",
+  "sellerAccount": "0.0.11738148",
+  "askUsd": 30,
+  "windowSeconds": 3629,
+  "multipleBps": 120000,
+  "ensTokenIdAtListing": "1098927714822775546425072598659095918661235307089729703180786597276034269184",
+  "postedAt": 1796442423,
+  "deployTx": "0xd52ce5eb844b6b934733a3e3ac1315bb24ec3a2f15abd3c4a12495857f39e4a0"
+}
