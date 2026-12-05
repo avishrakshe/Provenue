@@ -29,6 +29,8 @@ const roles: [idVar: string, keyVar: string, hbar: number][] = [
   ['RELAYER_HEDERA_ACCOUNT_ID', 'RELAYER_HEDERA_PRIVATE_KEY', 20],
   ['SELLER_ACCOUNT_ID', 'SELLER_PRIVATE_KEY', 80],
 ]
+// --small: bootstrap with ~1.5 HBAR each when the operator only got a faucet drip; top up later.
+if (process.argv.includes('--small')) for (const r of roles) r[2] = 1.5
 let env = readFileSync(envPath, 'utf8')
 const set = (n: string, v: string) => {
   const re = new RegExp(`^${n}=.*$`, 'm')
@@ -47,10 +49,9 @@ for (const [idVar, keyVar, hbar] of roles) {
   const alias = privateKeyToAccount(process.env[keyVar] as `0x${string}`).address.toLowerCase()
   const hollow = await mirror.accountIdFor(alias)
   if (hollow) {
-    const { TransferTransaction } = await import('@hiero-ledger/sdk')
-    await (await new TransferTransaction().addHbarTransfer(opId, new Hbar(-hbar)).addHbarTransfer(hollow, new Hbar(hbar)).execute(client)).getReceipt(client)
     set(idVar, hollow)
-    console.log(`${idVar}=${hollow}  (existed via its EVM alias; +${hbar} HBAR)  https://hashscan.io/testnet/account/${hollow}`)
+    writeFileSync(envPath, env, { mode: 0o600 })
+    console.log(`${idVar}=${hollow}  (already exists via its EVM alias)  https://hashscan.io/testnet/account/${hollow}`)
     continue
   }
   const tx = await new AccountCreateTransaction()
@@ -60,6 +61,7 @@ for (const [idVar, keyVar, hbar] of roles) {
     .execute(client)
   const id = (await tx.getReceipt(client)).accountId!.toString()
   set(idVar, id)
+  writeFileSync(envPath, env, { mode: 0o600 }) // persist after every account, so a failure loses nothing
   console.log(`${idVar}=${id}  (${hbar} HBAR)  https://hashscan.io/testnet/account/${id}`)
 }
 // our own wallets: x402 payments from these are booked as TEST, never revenue
