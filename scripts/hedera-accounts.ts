@@ -42,6 +42,17 @@ for (const [idVar, keyVar, hbar] of roles) {
     continue
   }
   const key = PrivateKey.fromStringECDSA((process.env[keyVar] as string).slice(2))
+  // The account may already exist: a transfer (e.g. USDC from a faucet) to its EVM address auto-creates
+  // a "hollow" account. Reuse it and just top up HBAR; its first transaction signed by `key` completes it.
+  const alias = privateKeyToAccount(process.env[keyVar] as `0x${string}`).address.toLowerCase()
+  const hollow = await mirror.accountIdFor(alias)
+  if (hollow) {
+    const { TransferTransaction } = await import('@hiero-ledger/sdk')
+    await (await new TransferTransaction().addHbarTransfer(opId, new Hbar(-hbar)).addHbarTransfer(hollow, new Hbar(hbar)).execute(client)).getReceipt(client)
+    set(idVar, hollow)
+    console.log(`${idVar}=${hollow}  (existed via its EVM alias; +${hbar} HBAR)  https://hashscan.io/testnet/account/${hollow}`)
+    continue
+  }
   const tx = await new AccountCreateTransaction()
     .setECDSAKeyWithAlias(key)
     .setInitialBalance(new Hbar(hbar))
