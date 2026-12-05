@@ -1,0 +1,19 @@
+{
+  "askTinybars": "300000000",
+  "windowSeconds": "60",
+  "grace": "30",
+  "evaluator": "0x0108E97108a2687644118b5B91e4Df064714D311",
+  "deploy": "0xd50194d6612e1d59eefa0ca8501d1ee1bc01587ac3a55f528fab216424d88806",
+  "escrow": "0.0.11742497",
+  "escrowEvm": "0xce6eb1e2a378bd95a9977b9cd6e54d9b3a254c6f",
+  "deposit": "0xa0d291a85a963f75731a220089090c3b2d62b49c4bc0237888e6a696e3670922",
+  "depositGasUsed": "1528767",
+  "finalizeSchedule": "0x0000000000000000000000000000000000B32d25",
+  "customerPayment": "0.0.11726613@1796459849.081381858",
+  "windowRevenueTinybars": "0",
+  "attest": "0x986550e78c29e98516e9208c7f29e8f9a1287426d4bfb94af8d96eae38f37b6e",
+  "finalizedBy": "HSS schedule",
+  "status": "SETTLED",
+  "priceTinybars": "120000000",
+  "leftTinybars": "234495385"
+}

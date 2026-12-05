@@ -1,0 +1,19 @@
+{
+  "askTinybars": "300000000",
+  "windowSeconds": "90",
+  "grace": "60",
+  "evaluator": "0x101666664d3c468dfF113b4AB50cA11FB09d17C6",
+  "deploy": "0x9dde1d84f31d44fbe5eb0e1f1a00614523e2f925ea5f252db9b1b6492bbc659b",
+  "escrow": "0.0.11742436",
+  "escrowEvm": "0xe72b98ec4b546c6df57ca4b3736c0f654360839d",
+  "deposit": "0x460da6101d89040b4cbc44f04c2c77d19872a44b61c356c7f64966f2e870f3f9",
+  "finalizeSchedule": "0x0000000000000000000000000000000000000000",
+  "customerPayment": "0.0.11726613@1796459526.651160887",
+  "windowRevenueTinybars": "0",
+  "attest": "0x2b991efc5a5f134beac592aa81594b0d036c6e814b63f90a16f149a177a086b7",
+  "finalizedBy": "manual",
+  "finalize": "0xaa0f0a245d78ab6931cff534eb2ac3874e1d3f54fefb1c4ddf6ff3aeec8a0bd2",
+  "status": "SETTLED",
+  "priceTinybars": "120000000",
+  "leftTinybars": "200000000"
+}

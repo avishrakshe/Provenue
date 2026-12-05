@@ -1,0 +1,20 @@
+{
+  "type": "provenue.market.listing",
+  "v": 1,
+  "listingId": "summarize-mxa6pbkn",
+  "ensName": "summarize.provenue.eth",
+  "escrow": "0.0.11742812",
+  "escrowEvm": "0x0939067524b214dc855792e3689dd4c9ce76ff0b",
+  "registry": "0xeBb8F8016977D76afbF077d3dBD2521b2E20A3be",
+  "sellerAccount": "0.0.11738148",
+  "revenueAccount": "0.0.11738148",
+  "askUsd": 0.9,
+  "asset": "HBAR",
+  "askUnits": "2000000000",
+  "windowSeconds": 604800,
+  "multipleBps": 120000,
+  "ensTokenIdAtListing": "22334391313026174099101287396934746145245558078109709366269340609562403667968",
+  "custodyDealId": "2",
+  "postedAt": 1796461348,
+  "deployTx": "0x4936d91fbd34c6b67f3245083984a1d8a6954deff3a22112a438c83a4729170e"
+}

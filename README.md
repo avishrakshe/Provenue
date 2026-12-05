@@ -12,7 +12,7 @@ Provenue is three agents and two contracts that fix both.
 | Piece | Where | What it does |
 |---|---|---|
 | `audit.provenue.eth`, the **Auditor** | Hedera testnet | Sells *Proof-of-Real-Revenue* audits over x402 (Blocky402). Traces where every payer got its money, flags self-funded / related / round-trip / bot payers, returns verified external revenue + score, attests the signed report on HCS. Pays other agents over x402 for its own inference and price data. Keeps its books on HCS. |
-| **`ProvenueEarnout`** escrow | Hedera (Solidity + HTS + HSS) | One escrow per listing. During the earn-out the business's ENS payment address points here, so customers keep paying the same name. A HIP-1215 scheduled call finalizes: `price = min(ask, multiple × verified revenue)`, refund to the buyer. |
+| **`ProvenueEarnout`** escrow | Hedera (Solidity + HTS + HSS) | One escrow per listing, priced in USDC or native HBAR. During the earn-out the business's ENS payment address points here, so customers keep paying the same name. A HIP-1215 scheduled call (created and paid by a `FinalizeKeeper`, so its gas never comes out of the escrowed money) finalizes: `price = min(ask, multiple × verified revenue)`, refund to the buyer. |
 | `holdco.provenue.eth`, the **Acquirer** | Hedera testnet | An LLM agent (Hedera Agent Kit plugin `provenue`) that buys audits, values businesses from *verified* revenue, deposits, and settles. Guardrails: policy engine + human approval above a threshold. Every decision → HCS. |
 | **`ProvenueCustody`** + ENSv2 | Sepolia | Holds the name during the sale with its own PermissionedResolver. Payment routing stays with custody; the seller agent keeps only its operational records (Enhanced Access Control record delegation). |
 | **Deed Vault** | Sepolia, Bloxchain | Holdco's acquired names + treasury. Holdco can only *request*; a human approves; the contract enforces. Transfers only via time-locked Delayed release. |
@@ -54,7 +54,7 @@ packages/ens       ERC-7930, ENSIP-25/26/28/31, ENSv2 discovery client, vendored
 packages/hedera    mirror-node client, HCS publish/read (chunk reassembly)
 packages/x402      paying client: policy check before every signature
 packages/vault     Bloxchain Deed Vault + Uniswap Trading API client
-contracts/hedera   ProvenueEarnout.sol (Foundry, 14 tests incl. fuzz)
+contracts/hedera   ProvenueEarnout.sol + FinalizeKeeper (Foundry, 28 tests incl. fuzz)
 contracts/sepolia  ProvenueCustody.sol, ProvenueDeedHolder.sol (fork tests vs real ENSv2)
 scripts/           setup, ENS, listing, demo, dry runs
 ```
@@ -103,7 +103,7 @@ Spend guardrails: per-purchase cap $0.05, daily cap `AUDITOR_SPEND_DAILY_CAP_USD
 For each listing on the HCS market topic:
 
 1. **Look up the listing:** its live escrow status, and whether the ENSv2 token id has changed since listing (if so, the listing is **STALE**).
-2. **Buy an audit** of the business's ENS name. The Auditor's endpoint is resolved from ENS, and Holdco pays it over x402.
+2. **Buy an audit** of the business's track record. Once listed, the ENS name pays into a brand-new escrow with no history, so Holdco audits the listing's `revenueAccount`, but only if that account signed the HCS listing post itself (a seller cannot borrow someone else's revenue); otherwise it audits the ENS name. The Auditor's endpoint is resolved from ENS, and Holdco pays it over x402. A rejected listing is never re-audited; any other is re-audited at most once per `HOLDCO_REAUDIT_HOURS` (default 24), read back from Holdco's own HCS decisions.
 3. **Value deterministically:** fair price = verified revenue × multiple; also compute the monthly run-rate and the payback period.
 4. **LLM decision** (structured output: `{action, amountUsd, rationale, confidence}`), from the numbers only.
 5. **Deterministic guard:**
@@ -147,8 +147,10 @@ Requirements: Node ≥ 22, pnpm, Foundry. On Windows, run Foundry from WSL.
 
 ```bash
 pnpm install
-pnpm test                                    # 56 TS tests
-(cd contracts/hedera && forge test)          # escrow
+pnpm test                                    # 64 TS tests
+(cd contracts/hedera && forge test)          # escrow (28 tests incl. fuzz, USDC + native HBAR)
+pnpm tsx scripts/health-check.ts             # read-only: endpoints, balances, ENS labels
+pnpm tsx scripts/native-escrow-livetest.ts   # live testnet: deposit -> HSS finalize -> HBAR payouts (spends test HBAR)
 (cd contracts/sepolia && SEPOLIA_RPC_URL=... forge test)   # custody vs real ENSv2 (fork)
 cp .env.example .env                         # fill in keys (never commit .env)
 pnpm tsx scripts/hedera-setup.ts             # associate USDC, create HCS topics
@@ -175,6 +177,8 @@ pnpm web                                     # site
 | HCS relayer actions | [`0.0.11738160`](https://hashscan.io/testnet/topic/0.0.11738160) |
 | HCS market (open) | [`0.0.11738155`](https://hashscan.io/testnet/topic/0.0.11738155) |
 
+- **Market:** `weather.provenue.eth` (USDC, LISTED), `translate.provenue.eth` (USDC, STALE after a role change) and `summarize.provenue.eth` (**native HBAR**, 20 ℏ, escrow [`0.0.11742812`](https://hashscan.io/testnet/contract/0.0.11742812), LISTED). Holdco audited all three over x402 and rejected them on HCS (decisions [1](https://hashscan.io/testnet/topic/0.0.11738159/message/1)–[3](https://hashscan.io/testnet/topic/0.0.11738159/message/3)): none has verified external revenue yet.
+- **Native escrow, end to end on testnet** (`scripts/native-escrow-livetest.ts`, escrow [`0.0.11742770`](https://hashscan.io/testnet/contract/0.0.11742770)): deposit → HSS-scheduled `finalize` ran by itself → seller paid 1.2 ℏ (12 × 0.1 ℏ verified), buyer refunded 1.8 ℏ + the full 0.5 ℏ of window revenue, escrow left at 0, keeper paid the 0.16 ℏ scheduled-call fee and `reclaim` returned the rest to the seller. `deposit` needs ~1.53M gas because of the HSS call; the contract reverts below 1.7M left rather than skip the schedule.
 - **First cost paid to another team's agent:** the Auditor paid `oracle7.lien.eth` (`0.0.11716440`) over x402 for an HBAR-USD quote. It is booked as a cost row on the books topic.
 - **x402 payments so far** come only from the builder's own wallets. They are booked as **TEST** and excluded from P&L, which is why the site shows 0 audits sold until outside customers pay.
 - **Known issue:** the copy of the Auditor running on Vercel cannot yet complete the oracle7 purchase (the seller rejects the payment it sends), while the same code succeeds when run locally. Both cost rows so far came from local runs, from the Auditor's own account.
@@ -187,7 +191,7 @@ pnpm web                                     # site
 | `audit.provenue.eth` resolver | `0x728c4DC8E3f8d82856D4D8B47B7ee82DeBeb2FDA` |
 | `holdco.provenue.eth` resolver | `0x85D81793Ca7051ABfB5A5826eAaeB641f57e1bEa` |
 | `market.provenue.eth` resolver | `0xb2215B907Dc0b45d87D58c7090B1FD2beAb8AaEa` |
-| ProvenueCustody | [`0x33a08171002949f9fa0efb1a61dbdaa6d396c552`](https://sepolia.etherscan.io/address/0x33a08171002949f9fa0efb1a61dbdaa6d396c552) |
+| ProvenueCustody (emancipation-aware) | [`0xa309408640bb9f2977d47a263dfe92c3ec7e5bbc`](https://sepolia.etherscan.io/address/0xa309408640bb9f2977d47a263dfe92c3ec7e5bbc) · deals: 1 `weather`, 2 `summarize` |
 | Deed Vault (Bloxchain BasicAccount) | [`0xf3D52597F6DeBA957a92f2CF7c10f223cE8cC22b`](https://sepolia.etherscan.io/address/0xf3D52597F6DeBA957a92f2CF7c10f223cE8cC22b) · DeedHolder `0xdab2ea98bd186f9200eed2e788f3595debc92c3f` |
 | **Allowed** (holdco `setText`, reviewer broadcasts) | [`0x810f…e96f`](https://sepolia.etherscan.io/tx/0x810f0dd16c09b4880c688f99d17fce394fadb7254187530dfe7934727052e96f) |
 | **Rejected on-chain:** holdco name transfer, `NoPermission` | [`0xc96d…2d68`](https://sepolia.etherscan.io/tx/0xc96d9b787c8fb8a175696693111b6834b2a8a1174a80572822f69ae8e2872d68) |
