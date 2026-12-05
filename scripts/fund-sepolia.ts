@@ -15,10 +15,11 @@ const pub = createPublicClient({ chain: sepolia, transport: http(rpc) })
 const wallet = createWalletClient({ chain: sepolia, account: from, transport: http(rpc) })
 console.log(`deployer ${from.address}: ${formatEther(await pub.getBalance({ address: from.address }))} ETH`)
 const plan: [string, string][] = [
-  ['VAULT_OWNER_PRIVATE_KEY', '0.08'], // ~77M-gas BasicAccount mint + config
-  ['VAULT_BROADCASTER_PRIVATE_KEY', '0.03'],
-  ['RELAYER_PRIVATE_KEY', '0.02'],
-  ['SELLER_SEPOLIA_PRIVATE_KEY', '0.03'],
+  // Sized for a few gwei of headroom; Sepolia was ~0.0005 gwei on 2026-12-05.
+  ['VAULT_OWNER_PRIVATE_KEY', '0.012'], // ~77M-gas BasicAccount mint + config
+  ['VAULT_BROADCASTER_PRIVATE_KEY', '0.008'],
+  ['RELAYER_PRIVATE_KEY', '0.006'],
+  ['SELLER_SEPOLIA_PRIVATE_KEY', '0.008'],
 ]
 for (const [k, eth] of plan) {
   const to = privateKeyToAccount(process.env[k] as Hex).address

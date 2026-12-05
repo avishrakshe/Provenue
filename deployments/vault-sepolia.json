@@ -1,0 +1,45 @@
+{
+  "vault": "0xf3D52597F6DeBA957a92f2CF7c10f223cE8cC22b",
+  "deedHolder": "0xdab2ea98bd186f9200eed2e788f3595debc92c3f",
+  "name": "deed-mx9sbatt.eth",
+  "resolver": "0x7a3441fCF4C35b2Ca6FACF577C99a53E0cF8c5F8",
+  "links": {
+    "mint": "https://sepolia.etherscan.io/tx/0xc81373b0485b19bf1cf97eb8b9014cccad3635c144da8d1713e20d9dd0666bae",
+    "guardBatch": "configured in an earlier attempt of the same run (see vault txs on Etherscan)",
+    "roleBatch": "https://sepolia.etherscan.io/tx/0xf8250fb48c2c7eb4a18e688717475e423ed4796b581cc9724f1184c0a60b0885",
+    "allowedSetText": "https://sepolia.etherscan.io/tx/0x810f0dd16c09b4880c688f99d17fce394fadb7254187530dfe7934727052e96f",
+    "delayedRelease": "https://sepolia.etherscan.io/tx/0xf7433478e5f74f896410b1c0b6c24c3f78de4a99112041c1a0e78a9c0ec3a254"
+  },
+  "rejected": {
+    "holdcoNameTransfer": "NoPermission",
+    "nonAllowlistedTarget": "TargetNotWhitelisted(address,bytes4)"
+  },
+  "pendingTimeLock": {
+    "txId": "8",
+    "status": "PENDING",
+    "releaseTime": 1796523996,
+    "target": "0xDAB2ea98bD186f9200EEd2E788f3595dEBC92c3F"
+  },
+  "allowed": {
+    "request": "holdco setText(agent-context) on the acquired name",
+    "tx": "https://sepolia.etherscan.io/tx/0x810f0dd16c09b4880c688f99d17fce394fadb7254187530dfe7934727052e96f",
+    "agentContextNow": "Acquired by holdco.provenue.eth. Repriced to 0.02 USDC/call."
+  },
+  "rejectedOnChain": {
+    "holdcoNameTransfer": {
+      "tx": "https://sepolia.etherscan.io/tx/0xc96d9b787c8fb8a175696693111b6834b2a8a1174a80572822f69ae8e2872d68",
+      "status": "reverted",
+      "error": "NoPermission(0xa700c403865Bb980C89165d6eD9282928709164D)"
+    },
+    "nonAllowlistedTarget": {
+      "tx": "https://sepolia.etherscan.io/tx/0x1847d2006a84debde0bc63801b83898ffec03360a1827cc3ca6a8f8f8a279e67",
+      "status": "reverted",
+      "error": "TargetNotWhitelisted(0xdC4a563d00F5c3012b699794eB9e13A561Be386F, 0xc7279f88)"
+    }
+  },
+  "delayedRelease": {
+    "tx": "https://sepolia.etherscan.io/tx/0xf7433478e5f74f896410b1c0b6c24c3f78de4a99112041c1a0e78a9c0ec3a254",
+    "status": "PENDING",
+    "releaseTime": 1796523996
+  }
+}

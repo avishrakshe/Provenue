@@ -129,7 +129,8 @@ async function ownerSignBatch(
   const owner = ownerWallet.account!.address
   const gc = new GuardController(ctx.publicClient, ownerWallet, ctx.vault, ctx.chain)
   const params = await gc.createMetaTxParams(ctx.vault, handler, TxAction.SIGN_META_REQUEST_AND_APPROVE, 3600n as never, 0n, owner)
-  const unsigned = await gc.generateUnsignedMetaTransactionForNew(owner, ctx.vault, 0n, 3_000_000n, operationType, executionSelector, executionParams, params)
+  // inner gas for the config batch; the outer tx gets more (63/64 rule) so the inner call never runs dry
+  const unsigned = await gc.generateUnsignedMetaTransactionForNew(owner, ctx.vault, 0n, 12_000_000n, operationType, executionSelector, executionParams, params)
   return new MetaTransactionSigner(ctx.publicClient, ownerWallet, ctx.vault, ctx.chain).signMetaTransactionWithWallet(unsigned)
 }
 
@@ -162,39 +163,59 @@ export async function configureVault(
   const anyMeta = [TxAction.SIGN_META_REQUEST_AND_APPROVE, TxAction.EXECUTE_META_REQUEST_AND_APPROVE]
   const timeLock = [TxAction.EXECUTE_TIME_DELAY_REQUEST, TxAction.EXECUTE_TIME_DELAY_APPROVE, TxAction.EXECUTE_TIME_DELAY_CANCEL]
 
-  const guardActions = [
-    ...(opts.registerFunctions === false
-      ? []
-      : [
-          { sig: SIGS.ensSetText, name: 'ENS_SET_TEXT', actions: anyMeta },
-          { sig: SIGS.nameTransfer, name: 'ENS_NAME_TRANSFER', actions: [...anyMeta, ...timeLock] },
-          { sig: SIGS.routerExecute, name: 'UNISWAP_EXECUTE', actions: anyMeta },
-          { sig: SIGS.erc20Approve, name: 'ERC20_APPROVE', actions: anyMeta },
-        ].map((f) => ({
-          actionType: GuardConfigActionType.REGISTER_FUNCTION,
-          data: encodeRegisterFunction(pc, o.guardDefs, f.sig, f.name, f.actions),
-        }))),
-    ...allow.resolvers.map((t) => wl(SEL.ensSetText, t)),
-    ...allow.deedHolders.map((t) => wl(SEL.nameTransfer, t)),
-    ...allow.routers.map((t) => wl(SEL.routerExecute, t)),
-    ...allow.tokens.map((t) => wl(SEL.erc20Approve, t)),
-  ]
-  function wl(selector: Hex, target: Address) {
-    return { actionType: GuardConfigActionType.ADD_TARGET_TO_WHITELIST, data: encodeAddTargetToWhitelist(pc, o.guardDefs, selector, target) }
-  }
-  const guardSigned = await ownerSignBatch(
-    ctx,
-    ownerWallet,
-    GC.GUARD_CONFIG_BATCH_META_SELECTOR,
-    GC.GUARD_CONFIG_BATCH_EXECUTE_SELECTOR,
-    guardConfigBatchExecutionParams(pc, o.guardDefs, guardActions as never),
-    GC_OPS.CONTROLLER_CONFIG_BATCH,
-  )
-  const guardRes = await new GuardController(pc, broadcasterWallet, ctx.vault, ctx.chain).guardConfigBatchRequestAndApprove(guardSigned, { from: bcast })
-  await assertInner(pc, guardRes.hash, ctx.vault)
-
-  // handlerForSelectors must match each function's on-chain schema; the SDK resolves it.
+  // Idempotent: only register functions / allowlist targets that are not already configured, so a
+  // rerun after a partial failure never trips ResourceAlreadyExists.
   const reader = new GuardController(pc, ownerWallet, ctx.vault, ctx.chain)
+  const registered = async (selector: Hex) =>
+    reader.getFunctionSchema(selector, ownerWallet.account!.address).then(
+      () => true,
+      () => false,
+    )
+  const whitelisted = async (selector: Hex, target: Address) =>
+    (await reader.getFunctionWhitelistTargets(selector, ownerWallet.account!.address).catch(() => [] as Address[])).some(
+      (t) => t.toLowerCase() === target.toLowerCase(),
+    )
+  const fns = [
+    { sig: SIGS.ensSetText, name: 'ENS_SET_TEXT', actions: anyMeta },
+    { sig: SIGS.nameTransfer, name: 'ENS_NAME_TRANSFER', actions: [...anyMeta, ...timeLock] },
+    { sig: SIGS.routerExecute, name: 'UNISWAP_EXECUTE', actions: anyMeta },
+    { sig: SIGS.erc20Approve, name: 'ERC20_APPROVE', actions: anyMeta },
+  ]
+  const toRegister = opts.registerFunctions === false ? [] : (await Promise.all(fns.map(async (f) => ((await registered(toFunctionSelector(f.sig))) ? null : f)))).filter((f) => f !== null)
+  const wanted: [Hex, Address][] = [
+    ...allow.resolvers.map((t) => [SEL.ensSetText, t] as [Hex, Address]),
+    ...allow.deedHolders.map((t) => [SEL.nameTransfer, t] as [Hex, Address]),
+    ...allow.routers.map((t) => [SEL.routerExecute, t] as [Hex, Address]),
+    ...allow.tokens.map((t) => [SEL.erc20Approve, t] as [Hex, Address]),
+  ]
+  const toWhitelist = (await Promise.all(wanted.map(async ([s, t]) => ((await whitelisted(s, t)) ? null : ([s, t] as [Hex, Address]))))).filter(
+    (x): x is [Hex, Address] => x !== null,
+  )
+  const guardActions = [
+    ...toRegister.map((f) => ({
+      actionType: GuardConfigActionType.REGISTER_FUNCTION,
+      data: encodeRegisterFunction(pc, o.guardDefs, f.sig, f.name, f.actions),
+    })),
+    ...toWhitelist.map(([s, t]) => ({ actionType: GuardConfigActionType.ADD_TARGET_TO_WHITELIST, data: encodeAddTargetToWhitelist(pc, o.guardDefs, s, t) })),
+  ]
+  let guardTx: Hex = '0x'
+  if (guardActions.length > 0) {
+    const guardSigned = await ownerSignBatch(
+      ctx,
+      ownerWallet,
+      GC.GUARD_CONFIG_BATCH_META_SELECTOR,
+      GC.GUARD_CONFIG_BATCH_EXECUTE_SELECTOR,
+      guardConfigBatchExecutionParams(pc, o.guardDefs, guardActions as never),
+      GC_OPS.CONTROLLER_CONFIG_BATCH,
+    )
+    const guardRes = await new GuardController(pc, broadcasterWallet, ctx.vault, ctx.chain).guardConfigBatchRequestAndApprove(guardSigned, { from: bcast, gas: 25_000_000n })
+    await assertInner(pc, guardRes.hash, ctx.vault)
+    guardTx = guardRes.hash
+  }
+  // Public RPCs are load-balanced: wait until a schema read sees the registrations.
+  for (let i = 0; i < 10 && !(await Promise.all(fns.map((f) => registered(toFunctionSelector(f.sig))))).every(Boolean); i++) {
+    await new Promise((r) => setTimeout(r, 4000))
+  }
   const fp = async (selector: Hex, actions: TxAction[]) => ({
     functionSelector: selector,
     grantedActionsBitmap: bit(...actions),
@@ -207,6 +228,9 @@ export async function configureVault(
   const R = holdcoRequesterRoleHash
   const B = CORE_ROLE_HASHES.BROADCASTER_ROLE as Hex
   const O = CORE_ROLE_HASHES.OWNER_ROLE as Hex
+  // Idempotent: if the role already holds the requester wallet, the role batch already ran.
+  const existing = await reader.getAuthorizedWallets(R, ownerWallet.account!.address).catch(() => [] as Address[])
+  if (existing.some((w) => w.toLowerCase() === requester.toLowerCase())) return { guardTx, roleTx: '0x' }
   const roleActions = await Promise.all([
     Promise.resolve({ actionType: RoleConfigActionType.CREATE_ROLE, data: encodeCreateRole(pc, o.rbacDefs, HOLDCO_REQUESTER, 1n) }),
     Promise.resolve({ actionType: RoleConfigActionType.ADD_WALLET, data: encodeAddWallet(pc, o.rbacDefs, R, requester) }),
@@ -230,9 +254,9 @@ export async function configureVault(
     roleConfigBatchExecutionParams(pc, o.rbacDefs, roleActions as never),
     RB_OPS.ROLE_CONFIG_BATCH,
   )
-  const roleRes = await new RuntimeRBAC(pc, broadcasterWallet, ctx.vault, ctx.chain).roleConfigBatchRequestAndApprove(roleSigned, { from: bcast })
+  const roleRes = await new RuntimeRBAC(pc, broadcasterWallet, ctx.vault, ctx.chain).roleConfigBatchRequestAndApprove(roleSigned, { from: bcast, gas: 25_000_000n })
   await assertInner(pc, roleRes.hash, ctx.vault)
-  return { guardTx: guardRes.hash, roleTx: roleRes.hash }
+  return { guardTx, roleTx: roleRes.hash }
 }
 
 async function assertInner(pc: PublicClient, hash: Hex, vault: Address) {
@@ -257,7 +281,7 @@ export async function requestCall(
     me,
     call.target,
     0n,
-    call.gasLimit ?? 500_000n,
+    call.gasLimit ?? 1_000_000n,
     GC_OPS.CONTROLLER_OPERATION,
     call.selector,
     call.params,
@@ -270,8 +294,29 @@ export async function requestCall(
 export async function broadcastApproved(ctx: Ctx, broadcasterWallet: WalletClient, signed: MetaTransaction) {
   const res = await new GuardController(ctx.publicClient, broadcasterWallet, ctx.vault, ctx.chain).requestAndApproveExecution(signed, {
     from: broadcasterWallet.account!.address,
+    gas: 10_000_000n // the engine spends ~4M on signature checks + tx records before the inner call,
   })
   return assertInner(ctx.publicClient, res.hash, ctx.vault).then((r) => ({ ...r, hash: res.hash }))
+}
+
+/**
+ * Broadcasts WITHOUT pre-flight simulation, so a request the vault refuses is still mined and the
+ * refusal is enforced and recorded on-chain (outer revert, or an inner FAILED record with the error).
+ */
+export async function broadcastOnChain(ctx: Ctx, broadcasterWallet: WalletClient, signed: MetaTransaction) {
+  const res = await new GuardController(ctx.publicClient, broadcasterWallet, ctx.vault, ctx.chain).requestAndApproveExecution(signed, {
+    from: broadcasterWallet.account!.address,
+    gas: 10_000_000n,
+    simulationMode: 'skip',
+  })
+  const receipt = await ctx.publicClient.waitForTransactionReceipt({ hash: res.hash })
+  if (receipt.status !== 'success') return { hash: res.hash, outcome: 'REVERTED (outer)', error: null as string | null }
+  const outcomes = readInnerOutcomes(receipt as never, { address: ctx.vault } as never) as unknown as {
+    statusName?: string
+    failure?: { errorName?: string; message?: string }
+  }[]
+  const o = outcomes.at(-1)
+  return { hash: res.hash, outcome: o?.statusName ?? 'UNKNOWN', error: o?.failure?.errorName ?? o?.failure?.message ?? null }
 }
 
 /** Owner: Delayed release (time-locked) of a name transfer. Returns the PENDING tx. */
@@ -281,8 +326,9 @@ export async function requestDelayedTransfer(
   call: { deedHolder: Address; params: Hex },
 ) {
   const gc = new GuardController(ctx.publicClient, ownerWallet, ctx.vault, ctx.chain)
-  const res = await gc.executeWithTimeLock(call.deedHolder, 0n, SEL.nameTransfer, call.params, 400_000n, GC_OPS.CONTROLLER_OPERATION, {
+  const res = await gc.executeWithTimeLock(call.deedHolder, 0n, SEL.nameTransfer, call.params, 800_000n, GC_OPS.CONTROLLER_OPERATION, {
     from: ownerWallet.account!.address,
+    gas: 10_000_000n // the engine spends ~4M on signature checks + tx records before the inner call,
   })
   const receipt = await ctx.publicClient.waitForTransactionReceipt({ hash: res.hash })
   return { hash: res.hash, receipt, outcomes: readInnerOutcomes(receipt as never, { address: ctx.vault } as never) }

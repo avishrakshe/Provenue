@@ -75,27 +75,54 @@ async function errorName(p: Promise<unknown>): Promise<string> {
   }
 }
 
+// Resume a partially completed live run (the official factory mints one vault per owner):
+//   RESUME_VAULT, RESUME_MINT_TX, RESUME_DEED_HOLDER, RESUME_LABEL, RESUME_RESOLVER
+const resume = process.env.RESUME_VAULT
+  ? {
+      vault: process.env.RESUME_VAULT as Address,
+      mintTx: (process.env.RESUME_MINT_TX ?? '0x') as Hex,
+      deedHolder: process.env.RESUME_DEED_HOLDER as Address,
+      label: process.env.RESUME_LABEL as string,
+      resolver: process.env.RESUME_RESOLVER as Address,
+    }
+  : null
+
 // 1. mint
-log('1. minting Deed Vault (BasicAccount) via official BasicFactory...')
-const { vault, txHash: mintTx } = await mintVault(publicClient, sepolia, owner, {
-  broadcaster: broadcaster.account.address,
-  recovery,
-  timeLockPeriodSec: 86_400n, // Bloxchain allows 1 to 90 days
-})
-log(`   vault ${vault}  mint ${tx(mintTx)}`)
+let vault: Address
+let mintTx: Hex
+let deedHolder: Address
+if (resume) {
+  ;({ vault, mintTx, deedHolder } = resume)
+  log(`1. resuming vault ${vault} (deed holder ${deedHolder})`)
+} else {
+  log('1. minting Deed Vault (BasicAccount) via official BasicFactory...')
+  const minted = await mintVault(publicClient, sepolia, owner, {
+    broadcaster: broadcaster.account.address,
+    recovery,
+    timeLockPeriodSec: 86_400n, // Bloxchain allows 1 to 90 days
+  })
+  vault = minted.vault
+  mintTx = minted.txHash
+  log(`   vault ${vault}  mint ${tx(mintTx)}`)
+  // BasicAccount rejects ERC-1155, so acquired names sit in a ProvenueDeedHolder that only obeys the vault.
+  const holderArtifact = JSON.parse(
+    readFileSync(new URL('../contracts/sepolia/out/ProvenueDeedHolder.sol/ProvenueDeedHolder.json', import.meta.url), 'utf8'),
+  )
+  const holderDeploy = await owner.deployContract({ abi: holderArtifact.abi, bytecode: holderArtifact.bytecode.object, args: [vault] })
+  deedHolder = (await publicClient.waitForTransactionReceipt({ hash: holderDeploy })).contractAddress as Address
+  log(`   deed holder ${deedHolder} (vault-controlled)  ${tx(holderDeploy)}`)
+}
 const ctx = { publicClient, chain: sepolia, vault }
-// BasicAccount rejects ERC-1155, so acquired names sit in a ProvenueDeedHolder that only obeys the vault.
-const holderArtifact = JSON.parse(
-  readFileSync(new URL('../contracts/sepolia/out/ProvenueDeedHolder.sol/ProvenueDeedHolder.json', import.meta.url), 'utf8'),
-)
-const holderDeploy = await owner.deployContract({ abi: holderArtifact.abi, bytecode: holderArtifact.bytecode.object, args: [vault] })
-const deedHolder = (await publicClient.waitForTransactionReceipt({ hash: holderDeploy })).contractAddress as Address
-log(`   deed holder ${deedHolder} (vault-controlled)  ${tx(holderDeploy)}`)
 
 // 2. vault acquires a name with its own resolver (on the fork; live uses the custody release instead)
-const label = `deed-${Date.now().toString(36)}`
+const label = resume?.label ?? `deed-${Date.now().toString(36)}`
 const name = `${label}.eth`
 const dns = dnsEncode(name)
+let resolver: { proxyAddress: Address }
+if (resume) {
+  resolver = { proxyAddress: resume.resolver }
+  log(`2. resuming ${name} with resolver ${resolver.proxyAddress}`)
+} else {
 const resolverDeploy = await owner.writeContract({
   address: ENS_SEPOLIA_V2.VerifiableFactory,
   abi: VerifiableFactoryAbi,
@@ -111,7 +138,7 @@ const resolverDeploy = await owner.writeContract({
   ],
 })
 const rr = await publicClient.waitForTransactionReceipt({ hash: resolverDeploy })
-const resolver = rr.logs
+resolver = rr.logs
   .map((l) => {
     try {
       return decodeEventLog({ abi: VerifiableFactoryAbi, data: l.data, topics: l.topics })
@@ -154,6 +181,7 @@ const regTx = await owner.writeContract({
 })
 await publicClient.waitForTransactionReceipt({ hash: regTx })
 log(`   ${name} registered to the vault's deed holder  ${tx(regTx)}`)
+}
 
 // 3. configure
 log('3. configuring allowlist + HOLDCO_REQUESTER (sign-only)...')
@@ -209,3 +237,8 @@ const pending = await pendingTimeLocks(ctx, owner)
 const last = pending.at(-1)
 log(`7. DELAYED RELEASE requested by owner ${tx(delayed.hash)} -> txId ${last?.txId} ${last?.status}, releases ${last ? new Date(last.releaseTime * 1000).toISOString() : '?'}`)
 log(JSON.stringify({ vault, deedHolder, name, resolver: resolver.proxyAddress, mintTx, guardTx: cfg.guardTx, roleTx: cfg.roleTx, allowedTx: ok.hash, rejectedTransfer: r5, rejectedTarget: r6, delayedTx: delayed.hash }, null, 2))
+if (live) {
+  const { writeFileSync } = await import('node:fs')
+  writeFileSync(new URL('../deployments/vault-sepolia.json', import.meta.url), JSON.stringify({ vault, deedHolder, name, resolver: resolver.proxyAddress, links: { mint: tx(mintTx), guardBatch: tx(cfg.guardTx), roleBatch: tx(cfg.roleTx), allowedSetText: tx(ok.hash), delayedRelease: tx(delayed.hash) }, rejected: { holdcoNameTransfer: r5, nonAllowlistedTarget: r6 }, pendingTimeLock: last }, (_k, v) => (typeof v === 'bigint' ? v.toString() : v), 2))
+  log('wrote deployments/vault-sepolia.json')
+}

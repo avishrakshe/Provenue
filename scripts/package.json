@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@hiero-ledger/sdk": "2.90.1",
+    "@bloxchain/sdk": "2.0.2", "@bloxchain/contracts": "2.0.0", "@hiero-ledger/sdk": "2.90.1",
     "@provenue/analysis": "workspace:*",
     "@provenue/ens": "workspace:*",
     "@provenue/hedera": "workspace:*",
