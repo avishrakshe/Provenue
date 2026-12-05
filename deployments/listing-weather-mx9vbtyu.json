@@ -1,0 +1,17 @@
+{
+  "type": "provenue.market.listing",
+  "v": 1,
+  "listingId": "weather-mx9vbtyu",
+  "ensName": "weather.provenue.eth",
+  "escrow": "0.0.11739100",
+  "escrowEvm": "0x754d05b352d92c568228c29acded620f4d21a9ac",
+  "registry": "0xeBb8F8016977D76afbF077d3dBD2521b2E20A3be",
+  "sellerAccount": "0.0.11738148",
+  "askUsd": 20,
+  "windowSeconds": 3629,
+  "multipleBps": 120000,
+  "ensTokenIdAtListing": "233314090360658408224070248705218030882569872320625795329321221108535394304",
+  "custodyDealId": "1",
+  "postedAt": 1796442242,
+  "deployTx": "0xc384ab40a1096a6f940ea8c0bc5572cd2d07da7be3a7201618f7a6454a3da5ac"
+}

@@ -4,6 +4,8 @@ pragma solidity ^0.8.24;
 // Interfaces match the ENSv2 Sepolia deployment (ensdomains/contracts-v2 commit 5026725d).
 interface IPermissionedRegistry {
     function safeTransferFrom(address from, address to, uint256 id, uint256 value, bytes calldata data) external;
+    function unsafeTransfer(address to, uint256 tokenId, bytes calldata data) external;
+    function isEmancipated() external view returns (bool);
     function setResolver(uint256 anyId, address resolver) external;
     function getTokenId(uint256 anyId) external view returns (uint256);
     function ownerOf(uint256 tokenId) external view returns (address);
@@ -132,7 +134,7 @@ contract ProvenueCustody {
         if (current != msg.sender) revert NotNameOwner(current);
 
         id = ++dealCount;
-        p.registry.safeTransferFrom(msg.sender, address(this), tokenId, 1, "");
+        _move(p.registry, msg.sender, address(this), tokenId);
 
         IPermissionedResolver.Grant[] memory grants = new IPermissionedResolver.Grant[](1);
         grants[0] = IPermissionedResolver.Grant(address(this), ALL_RESOLVER_ROLES_AND_ADMIN);
@@ -196,8 +198,22 @@ contract ProvenueCustody {
         // 3. the name (and its registry roles) moves last
         d.status = toBuyer ? Status.RELEASED_TO_BUYER : Status.RETURNED_TO_SELLER;
         d.newOwner = to;
-        d.registry.safeTransferFrom(address(this), to, d.tokenId, 1, "");
+        _move(d.registry, address(this), to, d.tokenId);
         emit Released(id, to, toBuyer, hederaRef);
+    }
+
+    /// Emancipated registries (e.g. .eth) allow safeTransferFrom. Subname registries are not emancipated and
+    /// only allow unsafeTransfer (owner approval + ROLE_CAN_TRANSFER_ADMIN still required). Custody revokes every
+    /// delegated role before a name moves, so skipping the multi-assignee check never leaves a stray grant.
+    function _move(IPermissionedRegistry registry, address from, address to, uint256 tokenId) internal {
+        bool emancipated;
+        try registry.isEmancipated() returns (bool e) {
+            emancipated = e;
+        } catch {
+            emancipated = true;
+        }
+        if (emancipated) registry.safeTransferFrom(from, to, tokenId, 1, "");
+        else registry.unsafeTransfer(to, tokenId, "");
     }
 
     function onERC1155Received(address, address, uint256, uint256, bytes calldata) external pure returns (bytes4) {

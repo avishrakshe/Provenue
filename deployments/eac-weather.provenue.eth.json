@@ -1,0 +1,17 @@
+{
+  "name": "weather.provenue.eth",
+  "dealId": "1",
+  "resolver": "0x147027f6fd2861164936A4533112631339Eb49e8",
+  "allowed": {
+    "record": "agent-endpoint[x402]",
+    "tx": "https://sepolia.etherscan.io/tx/0xcb34b5ea73866a6fcdb47eeab8c7457bbad4030653beca5bb0b19edaa17d3157",
+    "status": "success"
+  },
+  "rejected": {
+    "record": "addr(296)",
+    "tx": "https://sepolia.etherscan.io/tx/0xf5acecc7ec777db059e2dae9134916e383653e89d33a3947c2a8682ccce2a043",
+    "status": "reverted",
+    "reason": "EACUnauthorizedAccountRoles(88281247799424425484844093582138028720877353369173242635723296312423369155738, 1, 0xa4A81A4c653c2295041ac61C2A6510790526d49B)"
+  },
+  "paymentAddressNow": "0x754d05b352d92c568228c29acded620f4d21a9ac"
+}
