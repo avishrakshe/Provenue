@@ -26,3 +26,6 @@ contracts/**/broadcast/**/dry-run/
 
 # runtime data (books are anchored to HCS; local copies are caches)
 .data/
+.env.local
+apps/auditor/api/
+apps/auditor/public/

@@ -58,12 +58,12 @@ export class EnsReader {
     const node = namehash(normalize(name))
     const data = encodeFunctionData({ abi: RESOLVER_ABI, functionName: fn, args: [node, ...args] } as never)
     try {
-      const [result] = await this.client.readContract({
+      const [result] = (await this.client.readContract({
         address: this.universalResolver,
         abi: UR_ABI,
         functionName: 'resolve',
         args: [dnsEncode(name), data],
-      })
+      } as never)) as readonly [Hex, Address]
       return result
     } catch {
       return null

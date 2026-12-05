@@ -19,7 +19,7 @@
     "@provenue/ledger": "workspace:*",
     "@provenue/policy": "workspace:*",
     "@provenue/x402": "workspace:*",
-    "@x402/core": "2.33.0",
+    "esbuild": "^0.28.0", "@x402/core": "2.33.0",
     "@x402/extensions": "2.33.0",
     "@x402/hedera": "2.33.0",
     "@x402/hono": "2.33.0",
