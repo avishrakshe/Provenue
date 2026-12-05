@@ -243,8 +243,12 @@ function Figure({ track, pointer, onChapter, labels, reduced }: SceneProps) {
     fig.current?.localToWorld(proj)
     proj.project(camera)
     const off = proj.z > 1 || Math.abs(proj.x) > 1.2 || Math.abs(proj.y) > 1.2
-    el.style.opacity = off ? '0' : v.toFixed(3)
-    el.style.transform = `translate3d(${((proj.x + 1) / 2) * size.width}px, ${((1 - proj.y) / 2) * size.height}px, 0)`
+    const x = ((proj.x + 1) / 2) * size.width
+    // keep clear of the chapter rail on the right (wide screens) and the screen edge (narrow)
+    const edge = size.width > 900 ? size.width - 420 : size.width - 150
+    const fade = Math.min(1, Math.max(0, (edge + 60 - x) / 60))
+    el.style.opacity = off ? '0' : (v * fade).toFixed(3)
+    el.style.transform = `translate3d(${x}px, ${((1 - proj.y) / 2) * size.height}px, 0)`
   }
   const mat = (key: string) => (m: THREE.Material | null) => {
     if (m) mats.current[key] = m
