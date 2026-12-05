@@ -17,6 +17,12 @@ import { createPublicClient, createWalletClient, defineChain, type Hex, http, pa
 import { privateKeyToAccount } from 'viem/accounts'
 import type { HoldcoConfig } from './config'
 
+/**
+ * deposit() schedules finalize through HSS (HIP-1215), which used ~1.53M gas on testnet; with 800k the
+ * schedule silently failed. The escrow now reverts below MIN_SCHEDULE_GAS (1.7M left), so send 2.2M.
+ */
+export const DEPOSIT_GAS = 2_200_000n
+
 export const ESCROW_ABI = parseAbi([
   'function deposit(uint256 observedEnsTokenId) payable',
   'function finalize()',
@@ -49,8 +55,8 @@ export function hederaEvm(cfg: HoldcoConfig) {
   const wallet = createWalletClient({ chain, account, transport: http(cfg.rpcUrl) })
   const usdc = hederaLongZero(cfg.usdc)
 
-  async function send(to: `0x${string}`, abi: typeof ESCROW_ABI | typeof ERC20, fn: string, args: unknown[]) {
-    const hash = await wallet.writeContract({ address: to, abi: abi as never, functionName: fn as never, args: args as never, gas: 800_000n })
+  async function send(to: `0x${string}`, abi: typeof ESCROW_ABI | typeof ERC20, fn: string, args: unknown[], gas = 800_000n) {
+    const hash = await wallet.writeContract({ address: to, abi: abi as never, functionName: fn as never, args: args as never, gas })
     const r = await pub.waitForTransactionReceipt({ hash })
     if (r.status !== 'success') throw new Error(`${fn} reverted (${hash})`)
     return hash
@@ -88,14 +94,14 @@ export function hederaEvm(cfg: HoldcoConfig) {
           functionName: 'deposit',
           args: [observedEnsTokenId],
           value: amount * 10_000_000_000n,
-          gas: 800_000n,
+          gas: DEPOSIT_GAS,
         })
         const r = await pub.waitForTransactionReceipt({ hash })
         if (r.status !== 'success') throw new Error(`deposit reverted (${hash})`)
         return { approveTx: null as `0x${string}` | null, depositTx: hash }
       }
       const approveTx = await send(usdc, ERC20, 'approve', [escrow, amount])
-      const depositTx = await send(escrow, ESCROW_ABI, 'deposit', [observedEnsTokenId])
+      const depositTx = await send(escrow, ESCROW_ABI, 'deposit', [observedEnsTokenId], DEPOSIT_GAS)
       return { approveTx, depositTx }
     },
     async hbarBalanceTinybars() {

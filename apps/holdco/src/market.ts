@@ -25,17 +25,32 @@ export interface Listing {
   readonly ensTokenIdAtListing: string
   /** Sepolia custody deal id once the name is in custody. */
   readonly custodyDealId?: string
+  /** Hedera account where the business earned before listing (its track record). Defaults to sellerAccount. */
+  readonly revenueAccount?: string
   readonly postedAt: number
 }
 
-export async function readListings(mirror: MirrorClient, topic: string): Promise<(Listing & { hcsSequence: number })[]> {
+export type PostedListing = Listing & { readonly hcsSequence: number; readonly postedBy: string }
+
+export async function readListings(mirror: MirrorClient, topic: string): Promise<PostedListing[]> {
   const msgs = await mirror.topicMessages(topic)
-  const out: (Listing & { hcsSequence: number })[] = []
+  const out: PostedListing[] = []
   for (const m of msgs) {
     try {
       const j = JSON.parse(m.text) as Listing
-      if (j.type === 'provenue.market.listing') out.push({ ...j, hcsSequence: m.sequence })
+      if (j.type === 'provenue.market.listing') out.push({ ...j, hcsSequence: m.sequence, postedBy: m.payer })
     } catch {}
   }
   return out
+}
+
+/**
+ * What to audit for a listing. Once listed, the ENS name pays into a brand-new escrow with no history,
+ * so the business's track record is the account it earned in before. That account is only trusted if
+ * it signed (paid for) the HCS listing post itself: a seller cannot borrow someone else's revenue.
+ * Otherwise holdco audits the ENS name as it resolves now.
+ */
+export function auditSubject(l: PostedListing): { account: string } | { name: string } {
+  const claimed = l.revenueAccount ?? l.sellerAccount
+  return claimed && claimed === l.postedBy ? { account: claimed } : { name: l.ensName }
 }

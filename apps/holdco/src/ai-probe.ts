@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { generateText, Output } from 'ai'
 import { z } from 'zod/v4'
 
-for (const f of ['../../.env', '../../.env.local']) {
+for (const f of ['../../../.env', '../../../.env.local']) {
   try {
     for (const line of readFileSync(new URL(f, import.meta.url), 'utf8').split(/\r?\n/)) {
       const m = /^\s*([A-Z0-9_]+)\s*=\s*"?(.*?)"?\s*$/.exec(line)

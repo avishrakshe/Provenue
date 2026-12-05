@@ -18,6 +18,8 @@ export interface DecisionInputs {
     readonly listingId: string
     readonly ensName: string
     readonly askUsd: number
+    /** What the escrow takes: the ask is paid in this asset (USD-valued in askUsd). */
+    readonly asset: 'HBAR' | 'USDC'
     readonly windowDays: number
     readonly multiple: number
     readonly stale: boolean
@@ -35,7 +37,7 @@ export interface DecisionInputs {
     readonly hcs: string
   }
   readonly valuation: { readonly fairPriceUsd: number; readonly monthlyRunRateUsd: number; readonly paybackMonths: number | null }
-  readonly treasury: { readonly usdcAvailable: number }
+  readonly treasury: { readonly usdcAvailable: number; readonly hbarAvailable: number }
   readonly policy: { readonly perDealCapUsd: number; readonly approvalThresholdUsd: number; readonly minScore: number }
 }
 

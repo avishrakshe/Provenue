@@ -7,6 +7,51 @@ interface IERC20Min {
     function balanceOf(address who) external view returns (uint256);
 }
 
+interface IEarnoutClosed {
+    function closed() external view returns (bool);
+}
+
+/// @title FinalizeKeeper
+/// @notice Holds the HBAR that pays for an escrow's scheduled finalize and creates that schedule.
+/// HIP-1215 charges a scheduled call's gas to the contract that scheduled it, and on Hedera that
+/// charge is taken from the payer's balance while the call runs. If the escrow scheduled itself, the
+/// charge would come out of the money it is measuring (deposit + customer revenue), so a separate
+/// keeper schedules `escrow.finalize()` and pays for it. Unused HBAR goes back to the seller.
+contract FinalizeKeeper {
+    address internal constant HSS = address(0x16b);
+
+    address public immutable escrow;
+    address public immutable reclaimTo;
+
+    error OnlyEscrow();
+    error NotClosed();
+    error TransferFailed();
+
+    constructor(address reclaimTo_) payable {
+        escrow = msg.sender;
+        reclaimTo = reclaimTo_;
+    }
+
+    /// Top-ups for the scheduled call.
+    receive() external payable {}
+
+    function schedule(uint256 at, uint256 gasLimit, bytes calldata callData) external returns (int64 code, address scheduleAddress) {
+        if (msg.sender != escrow) revert OnlyEscrow();
+        (bool ok, bytes memory res) = HSS.call(
+            abi.encodeWithSignature("scheduleCall(address,uint256,uint256,uint64,bytes)", escrow, at, gasLimit, uint64(0), callData)
+        );
+        if (ok && res.length >= 64) return abi.decode(res, (int64, address));
+        return (int64(-1), address(0));
+    }
+
+    /// After the deal is closed, the unused reserve returns to the seller who funded it.
+    function reclaim() external {
+        if (!IEarnoutClosed(escrow).closed()) revert NotClosed();
+        (bool ok,) = payable(reclaimTo).call{value: address(this).balance}("");
+        if (!ok) revert TransferFailed();
+    }
+}
+
 /// @title ProvenueEarnout
 /// @notice Earn-out escrow for ONE listed agent business on Hedera.
 ///
@@ -14,27 +59,32 @@ interface IERC20Min {
 ///   LISTED --deposit()--> ACTIVE --(window ends, evaluator attests)--> finalize() --> SETTLED
 ///   LISTED --markStale()/cancel()--> STALE / CANCELLED          ACTIVE --(no attestation by deadline)--> finalize() --> REFUNDED
 ///
-/// During the earn-out window the business's ENS payment address points at THIS contract, so the
-/// customers keep paying the same name and the money lands here (plain HTS transfers; the contract
-/// is associated with the token at construction). Window revenue is therefore `balance - deposit`.
+/// From listing on, the business's ENS payment address points at THIS contract, so customers keep paying
+/// the same name and the money lands here: USDC as plain HTS transfers (the contract is associated with
+/// the token at construction), or HBAR as plain CryptoTransfers in native mode (token = address(0)).
+///   - revenue that arrived before the deposit (`baseline`) is the seller's;
+///   - window revenue = balance - deposit - baseline goes to the buyer, who owns the business from deposit;
+///   - anything arriving after settlement is swept to whoever owns the business then.
 ///
-/// At `windowEnd + attestGrace` a Hedera Schedule Service (HIP-1215) scheduled call runs
-/// `finalize()`. Anyone may also call it after that time. Price = min(ask, multiple x verified revenue),
-/// where verified revenue is attested by the evaluator (the Provenue Auditor) from its
-/// Proof-of-Real-Revenue report (the report hash is stored on-chain and its body is on HCS).
-contract ProvenueEarnout {
+/// At `windowEnd + attestGrace` a Hedera Schedule Service (HIP-1215) scheduled call, created and paid by
+/// the FinalizeKeeper, runs `finalize()`. Anyone may also call it after that time. Price = min(ask,
+/// multiple x verified revenue), where verified revenue is attested by the evaluator (the Provenue
+/// Auditor) from its Proof-of-Real-Revenue report (the report hash is stored on-chain, its body on HCS).
+contract ProvenueEarnout is IEarnoutClosed {
     enum Status { LISTED, ACTIVE, SETTLED, REFUNDED, CANCELLED, STALE }
 
     address internal constant HTS = address(0x167);
-    address internal constant HSS = address(0x16b);
     int64 internal constant HEDERA_SUCCESS = 22;
     uint256 internal constant FINALIZE_GAS = 400_000;
+    /// Gas the HSS scheduleCall needs on Hedera (measured ~1.4M on testnet, with margin). Checked before
+    /// scheduling so an under-gassed deposit reverts instead of silently skipping the schedule; gas
+    /// estimation therefore never settles on a limit where scheduling fails.
+    uint256 public constant MIN_SCHEDULE_GAS = 1_700_000;
 
     /// address(0) = native HBAR escrow (amounts in tinybars on Hedera); otherwise an HTS token (ERC-20 facade).
     IERC20Min public immutable token;
     bool public immutable native;
-    /// HBAR held for the HSS-scheduled finalize call; never counted as revenue.
-    uint256 public gasReserve;
+    FinalizeKeeper public immutable keeper;
     address public immutable seller;
     address public immutable evaluator;
     uint256 public immutable askPrice;
@@ -49,6 +99,8 @@ contract ProvenueEarnout {
     Status public status;
     address public buyer;
     uint256 public deposited;
+    /// Revenue already in the escrow when the buyer deposited: the seller's.
+    uint256 public baseline;
     uint64 public windowStart;
     uint64 public windowEnd;
     bool public attested;
@@ -64,6 +116,7 @@ contract ProvenueEarnout {
     event Attested(uint256 verifiedRevenue, bytes32 reportHash, address submittedBy);
     event Settled(address indexed buyer, address indexed seller, uint256 price, uint256 refund, uint256 windowRevenue, bytes32 reportHash);
     event Refunded(address indexed buyer, uint256 refund, uint256 windowRevenueToSeller);
+    event Swept(address indexed to, uint256 amount);
     event MarkedStale(uint256 observedTokenId);
     event Cancelled();
 
@@ -76,7 +129,9 @@ contract ProvenueEarnout {
     error TransferFailed();
     error AssociationFailed(int64 code);
     error WrongDeposit(uint256 sent, uint256 expected);
+    error InsufficientGasForSchedule(uint256 have, uint256 need);
 
+    /// msg.value funds the FinalizeKeeper (HBAR for the scheduled finalize call).
     constructor(
         address token_,
         address seller_,
@@ -90,7 +145,7 @@ contract ProvenueEarnout {
     ) payable {
         token = IERC20Min(token_);
         native = token_ == address(0);
-        gasReserve = msg.value;
+        keeper = new FinalizeKeeper{value: msg.value}(seller_);
         seller = seller_;
         evaluator = evaluator_;
         askPrice = askPrice_;
@@ -99,7 +154,7 @@ contract ProvenueEarnout {
         attestGrace = attestGrace_;
         ensName = ensName_;
         ensTokenIdAtListing = ensTokenId_;
-        if (!native && (block.chainid == 295 || block.chainid == 296 || block.chainid == 297)) {
+        if (!native && _onHedera()) {
             (bool ok, bytes memory res) =
                 HTS.call(abi.encodeWithSignature("associateToken(address,address)", address(this), token_));
             int64 code = ok && res.length >= 32 ? abi.decode(res, (int64)) : int64(21);
@@ -108,10 +163,17 @@ contract ProvenueEarnout {
         emit Listed(seller_, ensName_, ensTokenId_, askPrice_, windowSeconds_, multipleBps_);
     }
 
-    /// HBAR for the scheduled finalize call (top-ups before the window opens). In native mode, customer
-    /// payments arrive as plain CryptoTransfers (no code runs) and are measured from the balance.
-    receive() external payable {
-        if (status == Status.LISTED) gasReserve += msg.value;
+    /// Customer payments sent as EVM value transfers (plain CryptoTransfers credit the balance without
+    /// running code). Gas-reserve top-ups go to `keeper`, not here.
+    receive() external payable {}
+
+    /// HBAR available for the scheduled finalize call.
+    function gasReserve() external view returns (uint256) {
+        return address(keeper).balance;
+    }
+
+    function closed() public view returns (bool) {
+        return status != Status.LISTED && status != Status.ACTIVE;
     }
 
     // ---------------------------------------------------------------- listing phase
@@ -128,8 +190,10 @@ contract ProvenueEarnout {
         status = Status.ACTIVE;
         if (native) {
             if (msg.value != askPrice) revert WrongDeposit(msg.value, askPrice);
+            baseline = address(this).balance - msg.value;
         } else {
             if (msg.value != 0) revert WrongDeposit(msg.value, 0);
+            baseline = token.balanceOf(address(this));
             if (!token.transferFrom(msg.sender, address(this), askPrice)) revert TransferFailed();
         }
         emit Deposited(msg.sender, askPrice, windowStart, windowEnd);
@@ -153,16 +217,12 @@ contract ProvenueEarnout {
 
     // ---------------------------------------------------------------- earn-out phase
 
-    /// Customer revenue received during the window (everything above the buyer's deposit).
+    /// Customer revenue received since the deposit (everything above the deposit and the baseline).
     function windowRevenue() public view returns (uint256) {
         if (status != Status.ACTIVE) return 0;
-        if (native) {
-            uint256 nbal = address(this).balance;
-            uint256 held = deposited + gasReserve;
-            return nbal > held ? nbal - held : 0;
-        }
-        uint256 bal = token.balanceOf(address(this));
-        return bal > deposited ? bal - deposited : 0;
+        uint256 held = deposited + baseline;
+        uint256 bal = _balance();
+        return bal > held ? bal - held : 0;
     }
 
     /// Digest the evaluator signs (EIP-191 personal message over the packed fields).
@@ -191,13 +251,14 @@ contract ProvenueEarnout {
         if (status != Status.ACTIVE) revert WrongStatus(status);
         if (block.timestamp < windowEnd) revert WindowOpen();
         uint256 revenue = windowRevenue();
+        uint256 pre = baseline;
         if (attested) {
             uint256 byRevenue = (verifiedRevenue * multipleBps) / 10_000;
             uint256 p = byRevenue < askPrice ? byRevenue : askPrice;
             uint256 refund = deposited - p;
             price = p;
             status = Status.SETTLED;
-            _pay(seller, p);
+            _pay(seller, p + pre);
             _pay(buyer, refund + revenue);
             emit Settled(buyer, seller, p, refund, revenue, reportHash);
         } else {
@@ -205,12 +266,30 @@ contract ProvenueEarnout {
             status = Status.REFUNDED;
             uint256 refund = deposited;
             _pay(buyer, refund);
-            _pay(seller, revenue);
+            _pay(seller, revenue + pre);
             emit Refunded(buyer, refund, revenue);
         }
     }
 
+    /// After the deal is closed, payments that still arrive (the name keeps pointing here until custody
+    /// releases it) go to whoever owns the business: the buyer after SETTLED, the seller otherwise.
+    function sweep() external {
+        if (!closed()) revert WrongStatus(status);
+        uint256 amount = _balance();
+        address to = status == Status.SETTLED ? buyer : seller;
+        _pay(to, amount);
+        emit Swept(to, amount);
+    }
+
     // ---------------------------------------------------------------- internals
+
+    function _onHedera() internal view returns (bool) {
+        return block.chainid == 295 || block.chainid == 296 || block.chainid == 297;
+    }
+
+    function _balance() internal view returns (uint256) {
+        return native ? address(this).balance : token.balanceOf(address(this));
+    }
 
     function _pay(address to, uint256 amount) internal {
         if (amount == 0) return;
@@ -223,27 +302,14 @@ contract ProvenueEarnout {
     }
 
     function _scheduleFinalize(uint256 at) internal {
-        (bool ok, bytes memory res) = HSS.call(
-            abi.encodeWithSignature(
-                "scheduleCall(address,uint256,uint256,uint64,bytes)",
-                address(this),
-                at,
-                FINALIZE_GAS,
-                uint64(0),
-                abi.encodeWithSelector(this.finalize.selector)
-            )
-        );
-        if (ok && res.length >= 64) {
-            (int64 code, address schedule) = abi.decode(res, (int64, address));
-            if (code == HEDERA_SUCCESS) {
-                finalizeSchedule = schedule;
-                emit FinalizeScheduled(schedule, at);
-                return;
-            }
-            emit FinalizeScheduleFailed(code, at);
+        if (_onHedera() && gasleft() < MIN_SCHEDULE_GAS) revert InsufficientGasForSchedule(gasleft(), MIN_SCHEDULE_GAS);
+        (int64 code, address schedule) = keeper.schedule(at, FINALIZE_GAS, abi.encodeWithSelector(this.finalize.selector));
+        if (code == HEDERA_SUCCESS) {
+            finalizeSchedule = schedule;
+            emit FinalizeScheduled(schedule, at);
             return;
         }
-        emit FinalizeScheduleFailed(-1, at);
+        emit FinalizeScheduleFailed(code, at);
     }
 
     function _recover(bytes32 digest, bytes calldata sig) internal pure returns (address) {

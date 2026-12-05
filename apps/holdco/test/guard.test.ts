@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { type DecisionInputs, guard, valuation } from '../src/decide'
 
 const base: DecisionInputs = {
-  listing: { listingId: 'L1', ensName: 'weather.provenue.eth', askUsd: 60, windowDays: 7, multiple: 12, stale: false, escrowStatus: 'LISTED' },
+  listing: { listingId: 'L1', ensName: 'weather.provenue.eth', askUsd: 60, asset: 'USDC', windowDays: 7, multiple: 12, stale: false, escrowStatus: 'LISTED' },
   audit: { verdict: 'REAL', score: 88, totalUsd: 5.2, verifiedUsd: 5, verifiedSharePct: 96, payers: 9, topPayerSharePct: 20, flagged: [], hcs: 'x' },
   valuation: valuation(5, 30, 12),
-  treasury: { usdcAvailable: 500 },
+  treasury: { usdcAvailable: 500, hbarAvailable: 0 },
   policy: { perDealCapUsd: 200, approvalThresholdUsd: 25, minScore: 60 },
 }
 const d = (action: 'deposit' | 'bid' | 'reject' | 'wait', amountUsd: number) => ({ action, amountUsd, rationale: 'r', confidence: 0.8 })

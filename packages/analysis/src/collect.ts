@@ -35,13 +35,14 @@ export async function collectSnapshot(mirror: MirrorLike, o: CollectOptions): Pr
     maxPages: 20,
   })
   const subjectTransfers = subjectTxs.flatMap(transfersFromMirrorTx)
-  const payments = subjectTransfers.filter(
+  let payments = subjectTransfers.filter(
     (t) => t.to === o.subject && t.ts >= o.window.from && t.ts <= o.window.to && t.from !== o.subject,
   )
   const subjectOutbound = subjectTransfers.filter((t) => t.from === o.subject)
 
   const accounts: Record<string, AccountInfo> = {}
   const funding: Record<string, Transfer[]> = {}
+  const creationTx: Record<string, string> = {}
 
   async function load(id: string): Promise<void> {
     if (accounts[id] || isSystemAccount(id) || Object.keys(accounts).length >= maxAccounts) return
@@ -59,10 +60,9 @@ export async function collectSnapshot(mirror: MirrorLike, o: CollectOptions): Pr
     const createdTs = info?.created_timestamp ? parseTs(info.created_timestamp) : null
     // The first transaction in an account's history is the one that created it; its fee payer created it.
     const first = txs[0]
-    const createdBy =
-      first && createdTs !== null && Math.abs(parseTs(first.consensus_timestamp) - createdTs) < 1
-        ? txPayer(first.transaction_id)
-        : null
+    const isCreation = !!first && createdTs !== null && Math.abs(parseTs(first.consensus_timestamp) - createdTs) < 1
+    if (isCreation) creationTx[id] = first.transaction_id
+    const createdBy = isCreation ? txPayer(first.transaction_id) : null
     accounts[id] = {
       id,
       createdTs,
@@ -75,6 +75,11 @@ export async function collectSnapshot(mirror: MirrorLike, o: CollectOptions): Pr
   // The subject itself, plus whoever created / first funded it (presumed owner unless a hub).
   await load(o.subject)
   const subj = accounts[o.subject]
+  // Value credited in the subject's own creation transaction (an account's initial balance, a contract
+  // deployed with value) is the creator funding it, not a customer paying it. It still marks the creator
+  // as the presumed owner below; it is just never counted as revenue.
+  const created = creationTx[o.subject]
+  if (created) payments = payments.filter((p) => p.txId !== created)
   await Promise.all(
     [subj?.createdBy, funding[o.subject]?.[0]?.from].filter((x): x is string => !!x).map(load),
   )

@@ -10,6 +10,9 @@ interface Listing {
   escrow: string
   escrowEvm: `0x${string}`
   askUsd: number
+  /** 'HBAR' for a native escrow (amounts in tinybars), else the USDC token id (6 decimals). */
+  asset?: string
+  askUnits?: string
   windowSeconds: number
   multipleBps: number
   ensTokenIdAtListing: string
@@ -24,6 +27,8 @@ const ESCROW = parseAbi([
   'function verifiedRevenue() view returns (uint256)',
 ])
 const STATUS = ['LISTED', 'ACTIVE', 'SETTLED', 'REFUNDED', 'CANCELLED', 'STALE']
+/** Escrow amounts are in the escrow's own unit: tinybars for a native-HBAR escrow, USDC micros otherwise. */
+const amount = (l: Listing, units: number, dp: number) => (l.asset === 'HBAR' ? `${(units / 1e8).toFixed(dp)} ℏ` : `$${(units / 1e6).toFixed(dp)}`)
 
 export default async function Market() {
   const listings = await topicJson<Listing>(settings.marketTopic, 'provenue.market.listing')
@@ -64,11 +69,13 @@ export default async function Market() {
             <tr key={l.listingId}>
               <td><a href={`/agents/${l.ensName}`}>{l.ensName}</a></td>
               <td><span className={`pill ${status === 'SETTLED' ? 'ok' : status === 'STALE' || status === 'REFUNDED' ? 'bad' : 'warn'}`}>{status}</span>{status === 'ACTIVE' && <div className="muted">ends {new Date(end * 1000).toISOString().slice(0, 16)}Z</div>}</td>
-              <td className="num">${l.askUsd}</td>
+              <td className="num">
+                {l.asset === 'HBAR' && l.askUnits ? <>{amount(l, Number(l.askUnits), 2)}<div className="muted">≈ ${l.askUsd}</div></> : `$${l.askUsd}`}
+              </td>
               <td className="num">{(l.multipleBps / 10000).toFixed(1)}×</td>
-              <td className="num">${(revenue / 1e6).toFixed(4)}</td>
-              <td className="num">${(verified / 1e6).toFixed(4)}</td>
-              <td className="num">{price ? `$${(price / 1e6).toFixed(2)}` : '–'}</td>
+              <td className="num">{amount(l, revenue, 4)}</td>
+              <td className="num">{amount(l, verified, 4)}</td>
+              <td className="num">{price ? amount(l, price, 2) : '–'}</td>
               <td><a href={hashscanContract(settings.network, l.escrow)}>{l.escrow} ↗</a></td>
             </tr>
           ))}

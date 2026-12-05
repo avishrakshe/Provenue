@@ -12,3 +12,7 @@ allowBuilds:
   utf-8-validate: true
 minimumReleaseAgeExclude:
   - viem@2.58.10
+overrides:
+  # hedera-agent-kit 3.8.2 pins @langchain/core 1.1.24, but the @langchain/langgraph-checkpoint 1.2.x it
+  # pulls in (via langgraph 1.7.7) imports @langchain/core/utils/uuid, added in core 1.1.48. Same minor.
+  '@langchain/core': 1.1.49

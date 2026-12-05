@@ -136,6 +136,8 @@ const listing = {
   escrowEvm,
   registry,
   sellerAccount: need('SELLER_ACCOUNT_ID'),
+  // the business's track record; holdco trusts it only because this account signs the HCS post below
+  revenueAccount: need('SELLER_ACCOUNT_ID'),
   askUsd,
   asset: native ? 'HBAR' : usdcId,
   askUnits: askUnits.toString(),

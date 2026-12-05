@@ -4,7 +4,8 @@
  */
 import type { Client as HieroClient } from '@hiero-ledger/sdk'
 import { decide, guard, type DecisionInputs, llmAvailable, valuation } from './decide'
-import { logDecision } from './decisions'
+import { logDecision, priorDecisions, shouldReaudit } from './decisions'
+import { auditSubject } from './market'
 import type { Capabilities } from './plugin'
 
 type Run = (method: string, args: unknown) => Promise<{ raw: unknown }>
@@ -13,6 +14,9 @@ export async function cycle(caps: Capabilities, hiero: HieroClient, run: Run, lo
   const { cfg } = caps
   const listings = (await run('list_listings', {})).raw as Awaited<ReturnType<Capabilities['listListings']>>
   log(`[holdco] ${listings.length} listing(s)`)
+  const prior = await priorDecisions(caps.mirror, cfg.decisionsTopic, cfg.accountId)
+  const reauditSeconds = Number(process.env.HOLDCO_REAUDIT_HOURS ?? 24) * 3600
+  const now = Math.floor(Date.now() / 1000)
   for (const l of listings) {
     if (l.escrowStatus === 'ACTIVE') {
       const r = (await run('accept_or_reject', { listingId: l.listingId })).raw as { done?: boolean; reason?: string; tx?: string }
@@ -32,8 +36,15 @@ export async function cycle(caps: Capabilities, hiero: HieroClient, run: Run, lo
       continue
     }
     if (l.escrowStatus !== 'LISTED' && l.escrowStatus !== 'STALE') continue
+    const p = prior.get(l.listingId)
+    if (!shouldReaudit(p, now, reauditSeconds)) {
+      log(`[holdco] ${l.ensName}: already decided (${p?.action}), not buying another audit`)
+      continue
+    }
 
-    const auditRes = (await run('buy_audit', { name: l.ensName })).raw as Awaited<ReturnType<Capabilities['buyAudit']>> & { error?: string }
+    const subject = auditSubject(l)
+    log(`[holdco] ${l.ensName}: auditing ${'account' in subject ? `revenue account ${subject.account} (signed the listing)` : `ENS name ${subject.name}`}`)
+    const auditRes = (await run('buy_audit', subject)).raw as Awaited<ReturnType<Capabilities['buyAudit']>> & { error?: string }
     if (auditRes.error) {
       log(`[holdco] audit failed for ${l.ensName}: ${auditRes.error}`)
       continue
@@ -42,10 +53,10 @@ export async function cycle(caps: Capabilities, hiero: HieroClient, run: Run, lo
     const multiple = l.multipleBps / 10_000
     const val = valuation(auditRes.verifiedUsd, windowDays, multiple)
     const inputs: DecisionInputs = {
-      listing: { listingId: l.listingId, ensName: l.ensName, askUsd: l.askUsd, windowDays: l.windowSeconds / 86400, multiple, stale: l.stale, escrowStatus: l.escrowStatus },
+      listing: { listingId: l.listingId, ensName: l.ensName, askUsd: l.askUsd, asset: l.asset === 'HBAR' ? 'HBAR' : 'USDC', windowDays: l.windowSeconds / 86400, multiple, stale: l.stale, escrowStatus: l.escrowStatus },
       audit: { ...auditRes },
       valuation: val,
-      treasury: { usdcAvailable: Number(await caps.evm.usdcBalance()) / 1e6 },
+      treasury: { usdcAvailable: Number(await caps.evm.usdcBalance()) / 1e6, hbarAvailable: Number(await caps.evm.hbarBalanceTinybars()) / 1e8 },
       policy: { perDealCapUsd: cfg.policy.perDealCapUsd, approvalThresholdUsd: cfg.policy.approvalThresholdUsd, minScore: cfg.minScore },
     }
     const proposed = await decide(cfg.model, inputs)

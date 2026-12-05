@@ -20,6 +20,7 @@ const ESCROW = parseAbi([
   'function seller() view returns (address)',
   'function buyer() view returns (address)',
   'function evaluator() view returns (address)',
+  'function native() view returns (bool)',
   'function attest(uint256 verifiedRevenue, bytes32 reportHash, bytes sig)',
 ])
 
@@ -70,11 +71,23 @@ export async function attestEarnouts(cfg: AuditorConfig, auditor: Auditor, marke
       window: { from: Number(start), to: Number(end) },
       extraRelated: [l.sellerAccount, ...(buyerId ? [buyerId] : [])],
     })
-    const verified = BigInt(a.report.result.verifiedExternalRevenueUsdMicros)
+    const verifiedUsdMicros = BigInt(a.report.result.verifiedExternalRevenueUsdMicros)
+    // the escrow settles in its own unit: USDC micros (1:1 with USD micros) or, for a native-HBAR escrow, tinybars
+    const native = await read<boolean>('native').catch(() => false)
+    const verified = native ? usdMicrosToTinybars(verifiedUsdMicros, await mirror.exchangeRate()) : verifiedUsdMicros
     const hash = await wallet.writeContract({ address: l.escrowEvm, abi: ESCROW, functionName: 'attest', args: [verified, a.reportHash as Hex, '0x'], gas: 300_000n })
     await pub.waitForTransactionReceipt({ hash })
-    log(`[evaluator] ${l.ensName}: attested verified ${verified} (score ${a.report.result.authenticityScore}) tx ${hash} report ${a.hcs.hashscan}`)
-    out.push({ listingId: l.listingId, verifiedUsdMicros: verified.toString(), tx: hash, hcs: a.hcs.hashscan })
+    log(`[evaluator] ${l.ensName}: attested verified ${verified}${native ? ' tinybars' : ' USDC micros'} ($${Number(verifiedUsdMicros) / 1e6}) (score ${a.report.result.authenticityScore}) tx ${hash} report ${a.hcs.hashscan}`)
+    out.push({ listingId: l.listingId, verifiedUsdMicros: verifiedUsdMicros.toString(), tx: hash, hcs: a.hcs.hashscan })
   }
   return out
+}
+
+/**
+ * USD micros -> tinybars at the mirror rate (1 HBAR = cent_equivalent / hbar_equivalent cents), the same
+ * rate the audit used to value HBAR payments. Rounds down: never attests more than was verified.
+ */
+export function usdMicrosToTinybars(usdMicros: bigint, rate: { cent_equivalent: number; hbar_equivalent: number }): bigint {
+  // USD = usdMicros / 1e6; HBAR per USD = 100 x hbar_equivalent / cent_equivalent; tinybars = HBAR x 1e8
+  return (usdMicros * BigInt(rate.hbar_equivalent) * 10_000n) / BigInt(rate.cent_equivalent)
 }
